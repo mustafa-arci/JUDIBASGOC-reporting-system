@@ -65,6 +65,25 @@ so the data lives in a **Postgres database (Neon)**.
    (If you'd rather start fresh, skip this: the site will ask you to create the Super Admin.)
 6. Open your Netlify address (e.g. `https://judibas-reports.netlify.app`) and log in with your usual email and password.
 
+### Or: deploy straight from this PC (no GitHub needed)
+
+In PowerShell, in the project folder:
+
+1. `npx -y netlify-cli@latest login` (a browser page opens; click **Authorize**)
+2. `npx -y netlify-cli@latest deploy --prod --site-name judibas-reports` (creates the site and puts it online;
+   pick another name if that one is taken)
+3. Add the database in the Netlify website: your site → **Extensions** → **Neon** → install → **Add database**.
+   It sets `NETLIFY_DATABASE_URL`. Claim it with a Neon account when asked, or it is deleted after 7 days.
+4. `npx -y netlify-cli@latest deploy --prod` (deploy again so the function uses the database)
+5. Copy your data:
+   ```
+   $env:DATABASE_URL = npx -y netlify-cli@latest env:get NETLIFY_DATABASE_URL
+   npm run copy-to-online
+   ```
+6. Open `https://<your-site-name>.netlify.app` and log in.
+
+To publish later changes: `npx -y netlify-cli@latest deploy --prod`.
+
 ### Settings (Netlify environment variables)
 
 | Variable | Needed | What it does |
