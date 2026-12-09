@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Reset Super Admin password · Judibas G.O.C</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <div class="auth">
+      <form class="panel" id="f">
+        <img class="logo for-light" src="/logo.png" alt="Judibas G.O.C"><img class="logo for-dark" src="/logo-white.png" alt="Judibas G.O.C">
+        <h1>New password</h1>
+        <p class="muted" id="intro">Checking your reset link…</p>
+        <div id="fields" style="display:none">
+          <label class="f"><span>Login ID (email)</span><input type="email" id="email" readonly></label>
+          <label class="f"><span>New password</span><input type="password" id="p1" minlength="8" required autocomplete="new-password"><div class="help">At least 8 characters.</div></label>
+          <label class="f"><span>Type it again</span><input type="password" id="p2" minlength="8" required autocomplete="new-password"></label>
+        </div>
+        <div class="err" id="err"></div>
+        <button id="go" style="width:100%;display:none">Save new password</button>
+        <a id="login" href="/" class="btn" style="width:100%;display:none;text-align:center;box-sizing:border-box">Go to login</a>
+      </form>
+    </div>
+  </div>
+  <script>
+    (function () {
+      // the one-time key is after the # so it is never sent to the server in the address
+      var token = decodeURIComponent(location.hash.slice(1));
+      history.replaceState(null, '', location.pathname);
+      var $ = function (id) { return document.getElementById(id); };
+      function call(body) {
+        return fetch('/api/admin/reset-super', { method: 'POST', headers: { 'content-type': 'application/json', 'x-reset-token': token }, body: JSON.stringify(body) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'This reset link is not valid.'); return j; }); });
+      }
+      function fail(msg) { $('intro').textContent = msg; $('fields').style.display = 'none'; $('go').style.display = 'none'; $('login').style.display = ''; }
+      if (!token) return fail('This reset link is not complete. Open the full link you were given.');
+      call({}).then(function (j) {
+        var a = (j.super_admins || [])[0];
+        if (!a) return fail('There is no Super Admin on this portal.');
+        $('intro').textContent = 'Choose a new password for ' + a.name + '.';
+        $('email').value = a.email;
+        $('fields').style.display = ''; $('go').style.display = '';
+        $('p1').focus();
+      }).catch(function (e) { fail(e.message === 'Not found' ? 'Password reset is switched off.' : e.message); });
+      $('f').onsubmit = function (e) {
+        e.preventDefault();
+        $('err').textContent = '';
+        if ($('p1').value.length < 8) { $('err').textContent = 'Use at least 8 characters.'; return; }
+        if ($('p1').value !== $('p2').value) { $('err').textContent = "The two passwords don't match."; return; }
+        $('go').disabled = true;
+        call({ email: $('email').value, password: $('p1').value }).then(function (j) {
+          $('intro').innerHTML = '';
+          $('intro').append('Done! Log in with ', Object.assign(document.createElement('b'), { textContent: j.email }), ' and your new password.');
+          $('fields').style.display = 'none'; $('go').style.display = 'none'; $('login').style.display = '';
+        }).catch(function (er) { $('err').textContent = er.message; $('go').disabled = false; });
+      };
+    })();
+  </script>
+</body>
+</html>

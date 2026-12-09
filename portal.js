@@ -347,7 +347,9 @@ function createApp({ serveStatic = true } = {}) {
     const want = process.env.RESET_TOKEN_SHA256 || '';
     if (!/^[0-9a-f]{64}$/.test(want)) return bad(res, 'Not found', 404);
     const hash = crypto.createHash('sha256').update(String(req.headers['x-reset-token'] || '')).digest('hex');
-    if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(want))) return bad(res, 'Wrong reset token', 403);
+    if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(want))) return bad(res, 'This reset link is not valid.', 403);
+    const used = await db.get("SELECT value FROM settings WHERE key = 'reset_used'");
+    if (used && used.value === want) return bad(res, 'This reset link was already used.', 410);
     const admins = await db.all("SELECT id, name, email FROM users WHERE role = 'super_admin' ORDER BY id");
     const { email, password } = req.body || {};
     if (!password) return res.json({ super_admins: admins.map((a) => ({ name: a.name, email: a.email })) });
@@ -356,6 +358,8 @@ function createApp({ serveStatic = true } = {}) {
     if (!u) return bad(res, 'No Super Admin with that email', 404);
     await db.run('UPDATE users SET password_hash = ?, active = 1 WHERE id = ?', [hashPassword(String(password)), u.id]);
     await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+    // the link works once
+    await db.run("INSERT INTO settings (key, value) VALUES ('reset_used', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [want]);
     res.json({ ok: true, email: u.email });
   });
 
