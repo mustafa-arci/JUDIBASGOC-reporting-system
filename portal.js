@@ -335,8 +335,30 @@ function createApp({ serveStatic = true } = {}) {
     if (req.url.startsWith('/.netlify/functions/api')) req.url = '/api' + req.url.slice('/.netlify/functions/api'.length);
     next();
   });
-  app.use(express.json({ limit: '1mb' }));
+  const json = express.json({ limit: '1mb' }), bigJson = express.json({ limit: '4mb' });
+  app.use((req, res, next) => (req.path === '/api/admin/import' ? bigJson : json)(req, res, next));
   app.use(async (req, res, next) => { db = await openDb(); next(); });
+
+  // One-time import of the whole Netlify database (scripts/copy-from-netlify.js --to ...). REPLACES all data.
+  // Only open while IMPORT_TOKEN_SHA256 is set in the host's settings, and only with the matching token.
+  app.post('/api/admin/import', async (req, res) => {
+    const want = process.env.IMPORT_TOKEN_SHA256 || '';
+    if (!/^[0-9a-f]{64}$/.test(want)) return bad(res, 'Not found', 404);
+    const hash = crypto.createHash('sha256').update(String(req.headers['x-import-token'] || '')).digest('hex');
+    if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(want))) return bad(res, 'Wrong import token', 403);
+    const { writeAll } = require('./scripts/copy-from-netlify');
+    const url = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+    // a single connection, so the import is one transaction
+    const one = url && !url.startsWith('pglite:') ? await require('./db').openPostgres(url, { max: 1, managedSchema: true }) : null;
+    try {
+      const counts = await writeAll(one || db, req.body, { replace: true, log: () => {} });
+      res.json({ ok: true, copied: counts });
+    } catch (e) {
+      bad(res, `Import failed: ${e.message}`, 400);
+    } finally {
+      if (one) await one.close();
+    }
+  });
 
   // who is logged in (one query: session + user + names)
   app.use(async (req, res, next) => {
