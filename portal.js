@@ -18,7 +18,8 @@ const { sendReportPdf, sendReportsPdf, fmtDate } = require('./pdf');
 
 const ROLES = ['super_admin', 'director', 'asst_director', 'management', 'hr', 'team_lead', 'employee'];
 const LEADERSHIP = ['director', 'asst_director']; // see every company
-const HIDDEN_FROM_STAFF = ['director', 'asst_director', 'management']; // reports HR / team leads can't see
+const HIDDEN_FROM_STAFF = ['director', 'asst_director', 'management']; // reports team leads can't see
+const HIDDEN_FROM_HR = ['director', 'asst_director']; // reports HR can't see (HR does see C-D & Management)
 const FIELD_TYPES = ['section', 'text', 'textarea', 'number', 'date', 'time', 'select', 'checkboxes', 'yesno', 'rating'];
 const SESSION_DAYS = 14;
 // "today" is the date in this time zone (Netlify's servers run on UTC)
@@ -108,8 +109,9 @@ function visClause(u, ua = 'u', da = 'd') {
   const own = `${ua}.id = ?`;
   const notLeadership = `${ua}.role NOT IN (${HIDDEN_FROM_STAFF.map((r) => `'${r}'`).join(',')})`;
   if (u.role === 'management') return { sql: `(${da}.company_id = ? OR ${own})`, args: [u.company_id, u.id] };
-  // every company, minus leadership and minus departments hidden from HR (Finance)
-  if (u.role === 'hr') return { sql: `((${notLeadership} AND ${da}.hidden_from_hr = 0) OR ${own})`, args: [u.id] };
+  // every company, minus Directors / Asst. Directors and minus departments hidden from HR (Finance, Directors)
+  const notDirectors = `${ua}.role NOT IN (${HIDDEN_FROM_HR.map((r) => `'${r}'`).join(',')})`;
+  if (u.role === 'hr') return { sql: `((${notDirectors} AND ${da}.hidden_from_hr = 0) OR ${own})`, args: [u.id] };
   if (u.role === 'team_lead') return { sql: `((${da}.id = ? AND ${notLeadership}) OR ${own})`, args: [u.department_id, u.id] };
   return { sql: own, args: [u.id] };
 }
@@ -475,7 +477,7 @@ function createApp({ serveStatic = true } = {}) {
     let fields;
     try { fields = cleanFields(b.fields || []); } catch (e) { return bad(res, e.message); }
     // hidden from HR: as chosen in the editor; if not given, Finance departments start hidden
-    const hideFromHr = (b.hidden_from_hr !== undefined ? !!b.hidden_from_hr : /financ|director|c-d|managemental/i.test(name)) ? 1 : 0;
+    const hideFromHr = (b.hidden_from_hr !== undefined ? !!b.hidden_from_hr : /financ|director/i.test(name)) ? 1 : 0;
     try {
       if (id) {
         const old = await db.get('SELECT company_id FROM departments WHERE id = ?', [id]);

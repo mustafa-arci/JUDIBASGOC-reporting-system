@@ -190,6 +190,13 @@ function openSqlite() {
       WHERE lower(name) LIKE '%director%' OR lower(name) LIKE '%c-d%' OR lower(name) LIKE '%managemental%'`);
     db.exec("INSERT INTO settings (key, value) VALUES ('hr_hides_leadership_depts', '1')");
   }
+  // once: HR may see C-D & Managemental departments after all (same as online migration ..._show_cd_departments_to_hr)
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'hr_shows_cd_depts'").get()) {
+    db.exec(`UPDATE departments SET hidden_from_hr = 0
+      WHERE (lower(name) LIKE '%c-d%' OR lower(name) LIKE '%managemental%')
+        AND lower(name) NOT LIKE '%director%' AND lower(name) NOT LIKE '%financ%'`);
+    db.exec("INSERT INTO settings (key, value) VALUES ('hr_shows_cd_depts', '1')");
+  }
   db.exec('PRAGMA foreign_keys = ON;');
   return {
     dialect: 'sqlite',
