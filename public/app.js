@@ -248,6 +248,7 @@ const progress = (sub, mem) => `<div class="bar"><i style="width:${mem ? Math.ro
 function viewSetup() {
   $app.innerHTML = `<div class="auth"><form class="panel" id="f">
     <img class="logo for-light" src="/logo.png" alt="Judibas G.O.C"><img class="logo for-dark" src="/logo-white.png" alt="Judibas G.O.C"><h1>Welcome</h1><p class="muted">Create the <b>Super Admin</b> account. You'll add companies, departments and team members next.</p>
+    ${S.setupCodeRequired ? `<label class="f"><span>Setup code</span><input type="text" name="setup_code" required autocomplete="off" placeholder="XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:.08em"><div class="help">The one-time code you were given to set up this portal.</div></label>` : ''}
     <label class="f"><span>Your name</span><input type="text" name="name" required></label>
     <label class="f"><span>Your email (used to log in)</span><input type="email" name="email" required></label>
     <label class="f"><span>Password</span><input type="password" name="password" minlength="8" required><div class="help">At least 8 characters.</div></label>
@@ -1215,7 +1216,7 @@ const ROUTES = [
 async function router() {
   try {
     const st = await api('GET', '/api/state');
-    Object.assign(S, { user: st.user, today: st.today });
+    Object.assign(S, { user: st.user, today: st.today, setupCodeRequired: !!st.setupCodeRequired });
     const path = (location.hash && location.hash !== '#' ? location.hash : '#/dashboard').split('?')[0];
     if (!st.setupDone) return viewSetup();
     if (!S.user) return viewLogin();

@@ -27,6 +27,10 @@ const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 
 
 let db; // set by the first request (see ensureDb)
 
+// One-time code needed to create the first Super Admin on the public (Netlify) site. Only the fingerprint is stored.
+const ONLINE_SETUP_CODE_SHA256 = '8b86374ecc1b629549dbddd4ac8f69cbc7d0c352784e0d4759295d694daa3e50';
+const setupCodeRequired = () => process.env.PORTAL_ON_NETLIFY === '1' && process.env.ALLOW_ONLINE_SETUP !== '1';
+
 // ---------- helpers ----------
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -324,15 +328,20 @@ function createApp({ serveStatic = true } = {}) {
   const superOnly = (req, res, next) => (req.user && req.user.role === 'super_admin' ? next() : bad(res, 'Super Admin only', 403));
 
   // --- setup & auth ---
-  app.get('/api/state', async (req, res) => res.json({ setupDone: await isSetupDone(), user: req.user || null, today: localDate() }));
+  app.get('/api/state', async (req, res) => {
+    const setupDone = await isSetupDone();
+    res.json({ setupDone, setupCodeRequired: !setupDone && setupCodeRequired(), user: req.user || null, today: localDate() });
+  });
 
   app.post('/api/setup', async (req, res) => {
     if (await isSetupDone()) return bad(res, 'Setup already completed', 409);
-    // Online, nobody may make themselves Super Admin from the public site: accounts come from the data import.
-    // (To start fresh online on purpose, set ALLOW_ONLINE_SETUP=1 in Netlify's environment variables.)
-    const online = process.env.PORTAL_ON_NETLIFY === '1';
-    if (online && process.env.ALLOW_ONLINE_SETUP !== '1') {
-      return bad(res, 'This portal is waiting for its data to be imported. Please try again later.', 403);
+    // Online, nobody may make themselves Super Admin from the public site without the one-time setup code
+    // (only its SHA-256 fingerprint is stored here). ALLOW_ONLINE_SETUP=1 in Netlify's settings also allows it.
+    if (setupCodeRequired()) {
+      const given = String((req.body || {}).setup_code || '').trim().toUpperCase();
+      const hash = crypto.createHash('sha256').update(given).digest('hex');
+      const ok = given && crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(ONLINE_SETUP_CODE_SHA256));
+      if (!ok) return bad(res, 'Wrong or missing setup code.', 403);
     }
     const { name, email, password } = req.body || {};
     if (!name || !email || !password) return bad(res, 'All fields are required');
