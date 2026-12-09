@@ -41,59 +41,45 @@ npm start
 
 Open http://localhost:3000. With no database URL set, data is stored in `data/portal.db` (SQLite).
 
-## Put it online on Netlify
+## Online: https://judibas-reports.netlify.app
 
-Netlify serves the screens and runs the API as a Netlify Function. Netlify has no permanent disk,
-so the data lives in a **Postgres database (Neon)**.
+Netlify serves the screens (`public/`) and runs the API as one Netlify Function (`netlify/functions/api.mjs`, path `/api/*`).
+The data lives in **Netlify Database** (built-in Postgres). It exists because `@netlify/database` is installed,
+and its tables come from `netlify/database/migrations/`, which Netlify applies on every deploy.
 
-1. **Put the code on GitHub** (a private repository is fine). `data/` and `node_modules/` are not uploaded (see `.gitignore`).
-2. **Netlify → Add new site → Import an existing project →** pick the GitHub repository.
-   The settings come from `netlify.toml` (publish folder `public`, no build command). Deploy.
-3. **Add the database**, either:
-   - **Netlify DB** (easiest): site → *Extensions* → **Netlify DB** → create. It sets `NETLIFY_DATABASE_URL` for you.
-     **Claim it with a Neon account** when Netlify asks, or it is deleted after 7 days.
-   - **or Neon yourself:** create a project at neon.tech (region **AWS US East 2 / Ohio**, near Netlify's functions),
-     copy the connection string, then in Netlify: *Site configuration → Environment variables →* add `DATABASE_URL`.
-4. **Redeploy** (Deploys → Trigger deploy) so the function picks up the database setting. Tables are created automatically.
-5. **Copy your existing data** (companies, departments, users with their passwords, reports) from this PC.
-   Do this **before** anyone uses the online site. In PowerShell, in the project folder:
-   ```
-   $env:DATABASE_URL = "postgresql://...your connection string..."
-   npm run copy-to-online
-   ```
-   It refuses to run if the online database already has users, so it can't overwrite anything.
-   (If you'd rather start fresh, skip this: the site will ask you to create the Super Admin.)
-6. Open your Netlify address (e.g. `https://judibas-reports.netlify.app`) and log in with your usual email and password.
+- **Publish changes:** in PowerShell, in this folder: `npx -y netlify-cli@latest deploy --prod`
+- **Change the tables:** never edit an applied migration. Add a new one with
+  `npx -y netlify-cli@latest database migrations new -d "what it does"`, write the SQL, then deploy.
+  A new migration's name must sort **after** `20261209090000_baseline` (rename it if it doesn't).
+- **The live site is public.** Test/preview copies require your Netlify team login.
+- **First-time setup is blocked online.** Accounts come from the data import below.
+  (To start fresh online on purpose, set `ALLOW_ONLINE_SETUP=1` in Netlify's environment variables.)
 
-### Or: deploy straight from this PC (no GitHub needed)
+### One-time import of the data from this PC
 
-In PowerShell, in the project folder:
+Netlify's documented exception when switching databases: a direct, data-only copy. In PowerShell, in this folder:
 
-1. `npx -y netlify-cli@latest login` (a browser page opens; click **Authorize**)
-2. `npx -y netlify-cli@latest deploy --prod --site-name judibas-reports` (creates the site and puts it online;
-   pick another name if that one is taken)
-3. Add the database in the Netlify website: your site → **Extensions** → **Neon** → install → **Add database**.
-   It sets `NETLIFY_DATABASE_URL`. Claim it with a Neon account when asked, or it is deleted after 7 days.
-4. `npx -y netlify-cli@latest deploy --prod` (deploy again so the function uses the database)
-5. Copy your data:
-   ```
-   $env:DATABASE_URL = npx -y netlify-cli@latest env:get NETLIFY_DATABASE_URL
-   npm run copy-to-online
-   ```
-6. Open `https://<your-site-name>.netlify.app` and log in.
+1. `npx -y netlify-cli@latest login` (only if not signed in yet)
+2. `npx -y netlify-cli@latest link --id faa3fc83-7f6b-4cf6-9374-d38a11c54c6e` (connects this folder to the site)
+3. `npx -y netlify-cli@latest database status --branch production --show-credentials`
+   and copy the connection string it shows (it contains a password: don't share it).
+4. `$env:DATABASE_URL = "<that connection string>"`
+5. `npm run copy-to-online`
 
-To publish later changes: `npx -y netlify-cli@latest deploy --prod`.
+It copies companies, departments, users (same passwords), reports and settings. It never changes tables,
+and refuses to run if the online database already has users.
 
 ### Settings (Netlify environment variables)
 
 | Variable | Needed | What it does |
 |---|---|---|
-| `NETLIFY_DATABASE_URL` or `DATABASE_URL` | Yes | The Postgres connection string |
+| `NETLIFY_DB_URL` | Set by Netlify | The database connection (automatic) |
 | `APP_TIMEZONE` | No | Time zone for "today" (default `Asia/Karachi`) |
+| `ALLOW_ONLINE_SETUP` | No | `1` allows creating the first Super Admin on the public site |
 
 ## Data
 
-- **Online:** in the Postgres database. Back it up from the Neon dashboard (it also keeps a restore history).
+- **Online:** in Netlify Database. Netlify takes a snapshot each time the site is published.
 - **On your PC:** `data/portal.db`. Back up that file.
 
 ## Notes
