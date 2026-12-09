@@ -12,7 +12,7 @@ const ROLE_HELP = {
   director: 'Views every report in every company. Submits own daily report.',
   asst_director: 'Views every report in every company. Submits own daily report.',
   management: "CEO, Manager or Executive of one company. Views every report in their own company. Submits own daily report.",
-  hr: "Views reports of every company, except Director and Asst. Director reports and departments hidden from HR (Finance). Can add and edit Employees and Team Leads in any company. Submits own daily report.",
+  hr: "Views reports of every company, except Director and Asst. Director reports and departments hidden from HR (Finance). Sees the complete team of every company and can add or edit anyone except Super Admins. Submits own daily report.",
   team_lead: "Views their own department's reports (not leadership's). Submits own daily report.",
   employee: 'Submits and views their own daily reports.',
   super_admin: 'Manages companies, departments, forms and users. Sees everything. Does not submit reports.',
@@ -1156,12 +1156,12 @@ async function viewDeptEditor(id) {
 async function viewUsers() {
   const q = hashQuery(); const cid = q.get('company') || ''; const editId = q.get('edit');
   const [users, depts, { companies }] = await Promise.all([
-    api('GET', `/api/users${cid ? `?company_id=${cid}` : ''}`), api('GET', '/api/departments'), api('GET', '/api/companies'),
+    api('GET', `/api/users${cid ? `?company_id=${cid}` : ''}`), api('GET', '/api/departments?purpose=team'), api('GET', '/api/companies'),
   ]);
   const editing = editId ? users.find((x) => String(x.id) === editId && x.can_edit !== false) || null : null;
   const u = editing || { name: '', email: '', role: 'employee', company_id: Number(cid) || (companies[0] && companies[0].id), department_id: null, active: true };
   // HR may only give these roles; Super Admin may give any
-  const roleChoices = isSuper() ? Object.keys(ROLE_LABEL) : ['employee', 'team_lead'];
+  const roleChoices = isSuper() ? Object.keys(ROLE_LABEL) : Object.keys(ROLE_LABEL).filter((r) => r !== 'super_admin');
   const deptOptions = (companyId, sel) => {
     const list = depts.filter((d) => d.company_id === Number(companyId));
     return list.length ? list.map((d) => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join('') : '<option value="">— No departments in this company —</option>';

@@ -88,7 +88,8 @@ const seesAll = (u) => ['super_admin', ...LEADERSHIP].includes(u.role);
 // but still never sees Director / Asst. Director / C-D & Management reports.
 const allCompanies = (u) => seesAll(u) || u.role === 'hr';
 // Who may add/edit team members: Super Admin (anyone) and HR (only these roles)
-const HR_MANAGED_ROLES = ['employee', 'team_lead'];
+// HR sees the complete team and can add/edit anyone except Super Admins (reports stay restricted, see visClause)
+const HR_MANAGED_ROLES = ['director', 'asst_director', 'management', 'hr', 'team_lead', 'employee'];
 const managesUsers = (u) => u.role === 'super_admin' || u.role === 'hr';
 function canViewCompany(u, companyId) {
   return allCompanies(u) || (['management', 'team_lead'].includes(u.role) && u.company_id === Number(companyId));
@@ -456,8 +457,12 @@ function createApp({ serveStatic = true } = {}) {
       db.all(`SELECT d.*, c.name AS company_name FROM departments d JOIN companies c ON c.id = d.company_id ${where} ORDER BY c.name, d.name`, args),
       deptCounts(req.user, localDate()),
     ]);
-    res.json(rows.filter((d) => req.user.role === 'super_admin' || canViewDept(req.user, d)).map(deptRow)
-      .map((d) => ({ ...d, members: counts(d.id).members })));
+    // ?purpose=team: every department, for placing people (Super Admin / HR team members page)
+    const forTeam = req.query.purpose === 'team' && managesUsers(req.user);
+    res.json(rows.filter((d) => forTeam || req.user.role === 'super_admin' || canViewDept(req.user, d)).map(deptRow)
+      .map((d) => (forTeam && req.user.role !== 'super_admin'
+        ? { id: d.id, name: d.name, company_id: d.company_id, company_name: d.company_name } // names only - no forms or counts
+        : { ...d, members: counts(d.id).members })));
   });
   app.get('/api/departments/:id', auth, async (req, res) => {
     const d = await getDept(req.params.id);
@@ -511,18 +516,12 @@ function createApp({ serveStatic = true } = {}) {
     res.json({ ok: true });
   });
 
-  // --- users: Super Admin manages everyone; HR manages Employees and Team Leads in any company ---
+  // --- users: Super Admin manages everyone; HR sees the complete team and manages everyone except Super Admins ---
   const userAdmin = (req, res, next) => (req.user && managesUsers(req.user) ? next() : bad(res, 'Only the Super Admin or HR can manage team members', 403));
   const hrMayManage = (role) => HR_MANAGED_ROLES.includes(role);
-  const deptHiddenFromHr = async (deptId) => !!deptId && hiddenFromHr(await db.get('SELECT hidden_from_hr FROM departments WHERE id = ?', [Number(deptId)]));
   app.get('/api/users', userAdmin, async (req, res) => {
     const where = []; const args = [];
     if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
-    // HR sees the people it manages plus fellow HR (read-only), not leadership or the Super Admin
-    if (req.user.role === 'hr') {
-      where.push(`u.role IN (${[...HR_MANAGED_ROLES, 'hr'].map((r) => `'${r}'`).join(',')})`);
-      where.push('(d.hidden_from_hr = 0 OR d.id IS NULL)'); // not Finance
-    }
     res.json((await db.all(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.name`, args))
       .map((u) => ({ ...publicUser(u), can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
   });
@@ -530,9 +529,8 @@ function createApp({ serveStatic = true } = {}) {
     const b = req.body || {};
     if (!b.name || !b.email || !b.password) return bad(res, 'Name, email and password are required');
     if (String(b.password).length < 8) return bad(res, 'Password must be at least 8 characters');
-    if (req.user.role === 'hr' && !hrMayManage(b.role)) return bad(res, 'HR can add Employees and Team Leads only', 403);
+    if (req.user.role === 'hr' && !hrMayManage(b.role)) return bad(res, "HR can't create Super Admin accounts", 403);
     let p; try { p = await placement(b); } catch (e) { return bad(res, e.message); }
-    if (req.user.role === 'hr' && await deptHiddenFromHr(p.department_id)) return bad(res, "HR can't add people to this department", 403);
     try {
       const r = await db.get('INSERT INTO users (name, email, password_hash, role, company_id, department_id, designation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
         [String(b.name).trim(), String(b.email).trim(), hashPassword(b.password), p.role, p.company_id, p.department_id, cleanDesignation(b.designation), nowUtc()]);
@@ -547,12 +545,10 @@ function createApp({ serveStatic = true } = {}) {
     const u = await db.get('SELECT * FROM users WHERE id = ?', [Number(req.params.id)]);
     if (!u) return bad(res, 'User not found', 404);
     if (req.user.role === 'hr') {
-      if (!hrMayManage(u.role)) return bad(res, 'HR can edit Employees and Team Leads only', 403);
-      if (await deptHiddenFromHr(u.department_id)) return bad(res, 'User not found', 404);
-      if (b.role !== undefined && !hrMayManage(b.role)) return bad(res, 'HR can give the Employee or Team Lead role only', 403);
+      if (!hrMayManage(u.role)) return bad(res, "HR can't edit Super Admin accounts", 403);
+      if (b.role !== undefined && !hrMayManage(b.role)) return bad(res, "HR can't give the Super Admin role", 403);
     }
     let p; try { p = await placement(b, u); } catch (e) { return bad(res, e.message); }
-    if (req.user.role === 'hr' && await deptHiddenFromHr(p.department_id)) return bad(res, "HR can't move people to this department", 403);
     const active = b.active === undefined ? u.active : (b.active ? 1 : 0);
     if (u.role === 'super_admin' && (p.role !== 'super_admin' || !active)) {
       const n = (await db.get("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin' AND active = 1")).c;
