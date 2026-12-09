@@ -475,7 +475,7 @@ function createApp({ serveStatic = true } = {}) {
     let fields;
     try { fields = cleanFields(b.fields || []); } catch (e) { return bad(res, e.message); }
     // hidden from HR: as chosen in the editor; if not given, Finance departments start hidden
-    const hideFromHr = (b.hidden_from_hr !== undefined ? !!b.hidden_from_hr : /financ/i.test(name)) ? 1 : 0;
+    const hideFromHr = (b.hidden_from_hr !== undefined ? !!b.hidden_from_hr : /financ|director|c-d|managemental/i.test(name)) ? 1 : 0;
     try {
       if (id) {
         const old = await db.get('SELECT company_id FROM departments WHERE id = ?', [id]);

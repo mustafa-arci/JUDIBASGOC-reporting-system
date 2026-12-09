@@ -184,6 +184,12 @@ function openSqlite() {
     db.exec('ALTER TABLE departments ADD COLUMN hidden_from_hr INTEGER NOT NULL DEFAULT 0');
     db.exec("UPDATE departments SET hidden_from_hr = 1 WHERE lower(name) LIKE '%financ%'"); // Finance starts hidden from HR
   }
+  // once: leadership departments are hidden from HR too (same as the online migration ..._hide_leadership_departments_from_hr)
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'hr_hides_leadership_depts'").get()) {
+    db.exec(`UPDATE departments SET hidden_from_hr = 1
+      WHERE lower(name) LIKE '%director%' OR lower(name) LIKE '%c-d%' OR lower(name) LIKE '%managemental%'`);
+    db.exec("INSERT INTO settings (key, value) VALUES ('hr_hides_leadership_depts', '1')");
+  }
   db.exec('PRAGMA foreign_keys = ON;');
   return {
     dialect: 'sqlite',

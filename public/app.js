@@ -1061,7 +1061,7 @@ async function viewDeptEditor(id) {
           <label class="f"><span>Company</span><select id="dc">${companies.map((c) => `<option value="${c.id}" ${c.id === d.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
           <label class="f"><span>Department name</span><input type="text" id="dn" value="${esc(d.name)}" placeholder="e.g. Sales"></label>
           <label class="f"><span>Description (optional)</span><input type="text" id="dd" value="${esc(d.description)}"></label>
-          <label class="check"><input type="checkbox" id="dh" ${(isNew ? /financ/i.test(d.name) : Number(d.hidden_from_hr)) ? 'checked' : ''}> <span><b>Hide from HR</b>: HR can't see this department's reports or people (on for Finance by default)</span></label>
+          <label class="check"><input type="checkbox" id="dh" ${(isNew ? /financ|director|c-d|managemental/i.test(d.name) : Number(d.hidden_from_hr)) ? 'checked' : ''}> <span><b>Hide from HR</b>: HR can't see this department's reports or people (on by default for Finance, Director and C-D &amp; Managemental departments)</span></label>
         </div>
         <div class="panel">
           <div class="page-head" style="margin-bottom:12px"><h2 style="margin:0">Report form questions</h2>
@@ -1136,7 +1136,7 @@ async function viewDeptEditor(id) {
   // new department: a Finance name switches "Hide from HR" on, until the admin changes the box themselves
   let hideTouched = !isNew;
   qs('#dh').addEventListener('change', () => { hideTouched = true; });
-  qs('#dn').addEventListener('input', () => { if (!hideTouched) qs('#dh').checked = /financ/i.test(qs('#dn').value); });
+  qs('#dn').addEventListener('input', () => { if (!hideTouched) qs('#dh').checked = /financ|director|c-d|managemental/i.test(qs('#dn').value); });
   qs('#save').onclick = async () => {
     const body = { company_id: qs('#dc').value, name: qs('#dn').value, description: qs('#dd').value, fields, hidden_from_hr: qs('#dh').checked };
     try {
