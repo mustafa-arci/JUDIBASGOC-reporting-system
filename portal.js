@@ -70,10 +70,11 @@ const getDept = async (id) => deptRow(await db.get('SELECT d.*, c.name AS compan
 // users with their company / department names in one query
 const USER_SELECT = `SELECT u.*, c.name AS company_name, d.name AS department_name
   FROM users u LEFT JOIN companies c ON c.id = u.company_id LEFT JOIN departments d ON d.id = u.department_id`;
+const cleanDesignation = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 80); // job title, e.g. "Sales Executive"
 function publicUser(u) {
   if (!u) return null;
   return {
-    id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active,
+    id: u.id, name: u.name, email: u.email, role: u.role, designation: u.designation || '', active: !!u.active,
     company_id: u.company_id, company_name: u.company_name || null,
     department_id: u.department_id, department_name: u.department_name || null,
   };
@@ -148,11 +149,11 @@ function cleanReportData(fields, data) {
   if (!answered) throw new Error('Please fill in at least one answer before submitting');
   return out;
 }
-const REPORT_SELECT = `SELECT r.*, u.name AS user_name, u.role AS user_role, d.name AS department_name, d.company_id, c.name AS company_name
+const REPORT_SELECT = `SELECT r.*, u.name AS user_name, u.role AS user_role, u.designation AS user_designation, d.name AS department_name, d.company_id, c.name AS company_name
   FROM reports r JOIN users u ON u.id = r.user_id JOIN departments d ON d.id = r.department_id JOIN companies c ON c.id = d.company_id`;
 function reportOut(r) {
   return {
-    id: r.id, user_id: r.user_id, user_name: r.user_name, user_role: r.user_role,
+    id: r.id, user_id: r.user_id, user_name: r.user_name, user_role: r.user_role, user_designation: r.user_designation || '',
     company_id: r.company_id, company_name: r.company_name,
     department_id: r.department_id, department_name: r.department_name, report_date: r.report_date,
     data: JSON.parse(r.data), fields: JSON.parse(r.fields_snapshot), created_at: r.created_at, updated_at: r.updated_at,
@@ -193,7 +194,7 @@ const plainMentions = (text) => String(text ?? '').replace(MENTION_TOKEN_RE, '@$
 // people this user may @mention: everyone active in their company, plus Directors / Asst. Directors / Super Admins.
 // Super Admin, Directors and Asst. Directors can mention anyone.
 async function mentionable(u) {
-  const all = await db.all(`SELECT u.id, u.name, u.role, u.company_id, d.name AS department_name, c.name AS company_name
+  const all = await db.all(`SELECT u.id, u.name, u.role, u.designation, u.company_id, d.name AS department_name, c.name AS company_name
     FROM users u LEFT JOIN departments d ON d.id = u.department_id LEFT JOIN companies c ON c.id = u.company_id
     WHERE u.active = 1 ORDER BY u.name`);
   if (seesAll(u)) return all;
@@ -449,7 +450,7 @@ function createApp({ serveStatic = true } = {}) {
     if (!d) return bad(res, 'Department not found', 404);
     if (!canViewDept(req.user, d)) return bad(res, 'Not allowed', 403);
     const v = visClause(req.user);
-    const members = await db.all(`SELECT u.id, u.name, u.email, u.role, u.active FROM users u JOIN departments d ON d.id = u.department_id
+    const members = await db.all(`SELECT u.id, u.name, u.email, u.role, u.designation, u.active FROM users u JOIN departments d ON d.id = u.department_id
       WHERE u.department_id = ? AND ${v.sql} ORDER BY u.name`, [d.id, ...v.args]);
     res.json({ ...d, members });
   });
@@ -506,8 +507,8 @@ function createApp({ serveStatic = true } = {}) {
     if (String(b.password).length < 8) return bad(res, 'Password must be at least 8 characters');
     let p; try { p = await placement(b); } catch (e) { return bad(res, e.message); }
     try {
-      const r = await db.get('INSERT INTO users (name, email, password_hash, role, company_id, department_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
-        [String(b.name).trim(), String(b.email).trim(), hashPassword(b.password), p.role, p.company_id, p.department_id, nowUtc()]);
+      const r = await db.get('INSERT INTO users (name, email, password_hash, role, company_id, department_id, designation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+        [String(b.name).trim(), String(b.email).trim(), hashPassword(b.password), p.role, p.company_id, p.department_id, cleanDesignation(b.designation), nowUtc()]);
       res.json(await getUser(r.id));
     } catch (e) {
       if (isUniqueError(e)) return bad(res, 'A user with this email already exists');
@@ -526,8 +527,9 @@ function createApp({ serveStatic = true } = {}) {
     }
     if (b.password && String(b.password).length < 8) return bad(res, 'Password must be at least 8 characters');
     try {
-      await db.run('UPDATE users SET name = ?, email = ?, role = ?, company_id = ?, department_id = ?, active = ? WHERE id = ?', [
-        String(b.name ?? u.name).trim(), String(b.email ?? u.email).trim(), p.role, p.company_id, p.department_id, active, u.id]);
+      await db.run('UPDATE users SET name = ?, email = ?, role = ?, company_id = ?, department_id = ?, active = ?, designation = ? WHERE id = ?', [
+        String(b.name ?? u.name).trim(), String(b.email ?? u.email).trim(), p.role, p.company_id, p.department_id, active,
+        b.designation === undefined ? (u.designation || '') : cleanDesignation(b.designation), u.id]);
     } catch (e) {
       if (isUniqueError(e)) return bad(res, 'A user with this email already exists');
       throw e;
@@ -665,7 +667,7 @@ function createApp({ serveStatic = true } = {}) {
   // people I can @mention (for the autocomplete)
   app.get('/api/mentionable', auth, async (req, res) => {
     res.json((await mentionable(req.user)).filter((p) => p.id !== req.user.id || req.user.role !== 'super_admin')
-      .map((p) => ({ id: p.id, name: p.name, role: p.role, department_name: p.department_name, company_name: p.company_name, me: p.id === req.user.id })));
+      .map((p) => ({ id: p.id, name: p.name, role: p.role, designation: p.designation || '', department_name: p.department_name, company_name: p.company_name, me: p.id === req.user.id })));
   });
   // mark a pending item as done (or undo) - allowed if I can see the report or the answer @mentions me
   app.post('/api/pending/done', auth, async (req, res) => {
@@ -686,7 +688,7 @@ function createApp({ serveStatic = true } = {}) {
     const where = ['u.department_id IS NOT NULL', v.sql]; const args = [...v.args];
     if (req.query.company_id) { where.push('d.company_id = ?'); args.push(Number(req.query.company_id)); }
     if (req.query.department_id) { where.push('u.department_id = ?'); args.push(Number(req.query.department_id)); }
-    res.json(await db.all(`SELECT u.id, u.name, u.role, u.active, d.id AS department_id, d.name AS department_name, d.company_id
+    res.json(await db.all(`SELECT u.id, u.name, u.role, u.designation, u.active, d.id AS department_id, d.name AS department_name, d.company_id
       FROM users u JOIN departments d ON d.id = u.department_id WHERE ${where.join(' AND ')} ORDER BY u.name`, args));
   });
 
@@ -737,8 +739,8 @@ function createApp({ serveStatic = true } = {}) {
       if (/^[=+\-@]/.test(s)) s = "'" + s; // avoid spreadsheet formula injection
       return `"${s.replace(/"/g, '""')}"`;
     };
-    const lines = [['Company', 'Department', 'Date', 'Member', 'Last updated (UTC)', ...cols.map((c) => c.label)].map(esc).join(',')];
-    for (const r of reports) lines.push([d.company_name, d.name, r.report_date, r.user_name, r.updated_at, ...cols.map((c) => r.data[c.id])].map(esc).join(','));
+    const lines = [['Company', 'Department', 'Date', 'Member', 'Designation', 'Last updated (UTC)', ...cols.map((c) => c.label)].map(esc).join(',')];
+    for (const r of reports) lines.push([d.company_name, d.name, r.report_date, r.user_name, r.user_designation, r.updated_at, ...cols.map((c) => r.data[c.id])].map(esc).join(','));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${`${d.company_name}-${d.name}`.replace(/[^a-z0-9]+/gi, '-')}-reports.csv"`);
     res.send('﻿' + lines.join('\r\n'));

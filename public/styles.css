@@ -340,3 +340,6 @@ button.ghost:hover, .btn.ghost:hover { border-color: var(--accent); color: var(-
 .mention-opt { padding: 7px 10px; border-radius: 6px; cursor: pointer; }
 .mention-opt.on, .mention-opt:hover { background: var(--accent-soft); }
 .mention-opt.on b { color: var(--accent); }
+
+/* job title (designation) */
+.designation { color: var(--accent); font-weight: 600; }

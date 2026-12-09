@@ -40,7 +40,7 @@ function attachMentions(root = document) {
   const close = () => { box.hidden = true; target = null; };
   const render = () => {
     box.innerHTML = matches.map((p, i) => `<div class="mention-opt ${i === idx ? 'on' : ''}" data-i="${i}" role="option">
-      <b>${esc(p.name)}</b><span class="small muted"> ${esc(ROLE_LABEL[p.role] || '')}${p.department_name ? ' · ' + esc(p.department_name) : ''}${p.me ? ' · you' : ''}</span></div>`).join('');
+      <b>${esc(p.name)}</b><span class="small muted"> ${esc(p.designation || ROLE_LABEL[p.role] || '')}${p.department_name ? ' · ' + esc(p.department_name) : ''}${p.me ? ' · you' : ''}</span></div>`).join('');
   };
   const pick = (p) => {
     const el = target; if (!el) return;
@@ -177,7 +177,7 @@ function shell(content) {
       <div class="sec">Account</div>
       ${link('#/account', 'Change password')}
       <a href="#" id="themeToggle"></a>
-      <div class="me"><b>${esc(S.user.name)}</b>${ROLE_LABEL[role()]}${S.user.department_name ? ` · ${esc(S.user.department_name)}` : ''}
+      <div class="me"><b>${esc(S.user.name)}</b>${S.user.designation ? `${esc(S.user.designation)}<br>` : ''}${ROLE_LABEL[role()]}${S.user.department_name ? ` · ${esc(S.user.department_name)}` : ''}
         <div><button class="sm" id="logout">Log out</button></div></div>
     </nav>
     <main class="main">${content}</main>
@@ -523,7 +523,7 @@ async function viewReports() {
     <div class="panel table-wrap" style="padding:0">
       ${reports.length ? `<table><thead><tr><th>Date</th>${others ? '<th>Person</th>' : ''}<th>${multiCompany ? 'Company / Department' : 'Department'}</th><th>Summary</th><th></th></tr></thead><tbody>
         ${reports.map((r) => `<tr class="click" data-id="${r.id}"><td style="white-space:nowrap">${fmtDate(r.report_date)}</td>
-          ${others ? `<td><b>${esc(r.user_name)}</b> ${roleBadge(r.user_role)}</td>` : ''}
+          ${others ? `<td><b>${esc(r.user_name)}</b> ${roleBadge(r.user_role)}${r.user_designation ? `<div class="small muted">${esc(r.user_designation)}</div>` : ''}</td>` : ''}
           <td>${multiCompany ? `${esc(r.company_name)}<div class="small muted">${esc(r.department_name)}</div>` : esc(r.department_name)}</td>
           <td class="trunc muted">${summary(r)}</td>
           <td><a class="btn ghost sm" href="/api/reports/${r.id}/pdf" download title="Download this report as PDF">PDF</a></td></tr>`).join('')}
@@ -667,7 +667,7 @@ async function viewReport(id) {
     <div class="page-head">
       <div>${trail({ company: { id: r.company_id, name: r.company_name }, dept: { id: r.department_id, company_id: r.company_id, name: r.department_name }, last: `${r.user_name} · ${r.report_date}` })}
         <h1>${esc(r.user_name)} ${roleBadge(r.user_role)}</h1>
-        <div class="muted">${esc(r.company_name)} · ${esc(r.department_name)} · Daily report for ${fmtDate(r.report_date)}</div></div>
+        <div class="muted">${r.user_designation ? `<b class="designation">${esc(r.user_designation)}</b> · ` : ''}${esc(r.company_name)} · ${esc(r.department_name)} · Daily report for ${fmtDate(r.report_date)}</div></div>
       <div class="actions">
         ${mine ? `<a class="btn ghost sm" href="#/my?date=${r.report_date}">Edit my report</a>` : ''}
         <a class="btn sm" href="/api/reports/${r.id}/pdf" download>Download PDF</a>
@@ -1162,7 +1162,7 @@ async function viewUsers() {
     <div class="two">
       <div class="panel" style="padding:0">
         ${users.length ? `<table><thead><tr><th>Name</th><th>Company / Department</th><th>Role</th><th></th></tr></thead><tbody>
-        ${users.map((x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Disabled</span>'}<div class="small muted">${esc(x.email)}</div></td>
+        ${users.map((x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Disabled</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div></td>
           <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
           <td>${ROLE_LABEL[x.role]}</td><td><a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a></td></tr>`).join('')}
         </tbody></table>` : '<div class="empty" style="border:0">No team members here yet.</div>'}
@@ -1170,6 +1170,7 @@ async function viewUsers() {
       <form class="panel" id="uf">
         <h2>${editing ? `Edit ${esc(editing.name)}` : 'Add team member'}</h2>
         <label class="f"><span>Full name</span><input type="text" name="name" value="${esc(u.name)}" required></label>
+        <label class="f"><span>Designation</span><input type="text" name="designation" value="${esc(u.designation || '')}" maxlength="80" placeholder="e.g. Sales Executive, HR Manager, CEO"><div class="help">Their job title. Shown on their reports and in the @tag list.</div></label>
         <label class="f"><span>Email (login)</span><input type="email" name="email" value="${esc(u.email)}" required></label>
         <label class="f"><span>${editing ? 'New password (leave empty to keep)' : 'Password'}</span><input type="text" name="password" ${editing ? '' : 'required'} minlength="8" autocomplete="new-password"><div class="help">At least 8 characters. Share it privately; they can change it after logging in.</div></label>
         <label class="f"><span>Role</span><select name="role" id="ur">

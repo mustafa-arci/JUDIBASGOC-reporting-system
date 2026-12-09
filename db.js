@@ -49,6 +49,7 @@ const PG_SCHEMA = `
     company_id INTEGER REFERENCES companies(id),
     department_id INTEGER REFERENCES departments(id),
     active INTEGER NOT NULL DEFAULT 1,
+    designation TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT ${PG_NOW}
   );
   CREATE UNIQUE INDEX IF NOT EXISTS users_email_uq ON users (lower(email));
@@ -104,6 +105,7 @@ const SQLITE_SCHEMA = `
     company_id INTEGER REFERENCES companies(id),
     department_id INTEGER REFERENCES departments(id),
     active INTEGER NOT NULL DEFAULT 1,
+    designation TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS reports (
@@ -172,6 +174,9 @@ function openSqlite() {
   db.exec('PRAGMA journal_mode = WAL;');
   migrateSqlite(db);
   db.exec(SQLITE_SCHEMA);
+  // later additions to existing local databases (online, these come from netlify/database/migrations)
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('designation')) db.exec("ALTER TABLE users ADD COLUMN designation TEXT NOT NULL DEFAULT ''");
   db.exec('PRAGMA foreign_keys = ON;');
   return {
     dialect: 'sqlite',

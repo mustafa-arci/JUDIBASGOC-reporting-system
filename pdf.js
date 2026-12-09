@@ -60,7 +60,8 @@ function writeReport(doc, r) {
   doc.save().roundedRect(MARGIN, boxY, w, 50, 6).fill(SOFT).restore();
   doc.save().rect(MARGIN, boxY, 4, 50).fill(VIOLET).restore();
   doc.font('Helvetica-Bold').fontSize(13).fillColor(NAVY).text(clean(r.user_name), MARGIN + 16, boxY + 10, { width: w * 0.6 });
-  doc.font('Helvetica').fontSize(9.5).fillColor(MUTED).text(clean(ROLE_LABEL[r.user_role] || ''), MARGIN + 16, boxY + 29, { width: w * 0.6 });
+  const roleLine = [r.user_designation, ROLE_LABEL[r.user_role]].filter(Boolean).join('  ·  '); // e.g. "Sales Executive · Employee"
+  doc.font('Helvetica').fontSize(9.5).fillColor(MUTED).text(clean(roleLine), MARGIN + 16, boxY + 29, { width: w * 0.6 });
   doc.font('Helvetica-Bold').fontSize(11).fillColor(NAVY).text(fmtDate(r.report_date), MARGIN + w * 0.55, boxY + 12, { width: w * 0.45 - 16, align: 'right' });
   doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(`Submitted ${fmtTime(r.created_at)}`, MARGIN + w * 0.4, boxY + 29, { width: w * 0.6 - 16, align: 'right' });
   doc.x = MARGIN; doc.y = boxY + 64;
@@ -113,7 +114,7 @@ function coverPage(doc, { title, subtitle, reports }) {
     doc.font('Helvetica-Oblique').fontSize(11).fillColor(MUTED).text('No reports found for this selection.', { width: w });
     return;
   }
-  const cols = [{ k: 'Date', w: 0.22 }, { k: 'Member', w: 0.3 }, { k: 'Role', w: 0.18 }, { k: 'Department', w: 0.3 }];
+  const cols = [{ k: 'Date', w: 0.22 }, { k: 'Member', w: 0.3 }, { k: 'Designation', w: 0.18 }, { k: 'Department', w: 0.3 }];
   const row = (vals, bold, fill) => {
     ensureSpace(doc, 22);
     const y = doc.y;
@@ -127,7 +128,7 @@ function coverPage(doc, { title, subtitle, reports }) {
     doc.y = y + 18;
   };
   row(cols.map((c) => c.k.toUpperCase()), true, SOFT);
-  reports.forEach((r, i) => row([fmtDate(r.report_date), r.user_name, ROLE_LABEL[r.user_role] || '', r.department_name], false, i % 2 ? '#fbfaff' : null));
+  reports.forEach((r, i) => row([fmtDate(r.report_date), r.user_name, r.user_designation || ROLE_LABEL[r.user_role] || '', r.department_name], false, i % 2 ? '#fbfaff' : null));
 }
 
 function footers(doc) {
