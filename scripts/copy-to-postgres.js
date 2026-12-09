@@ -1,9 +1,15 @@
-// One-time copy of everything in the local SQLite file (data/portal.db) into the online Postgres database.
+// One-time copy of everything in the local SQLite file (data/portal.db) into the online Netlify Database.
+// (Netlify's documented exception for an initial import when switching databases: a direct, data-only copy.)
 //
-//   PowerShell:  $env:DATABASE_URL = "postgresql://...your Neon connection string..."; npm run copy-to-online
+//   1. Deploy the site first, so Netlify creates the tables from netlify/database/migrations.
+//   2. PowerShell:  npx -y netlify-cli@latest database status --branch production --show-credentials
+//      and copy the connection string it shows, then:
+//      $env:DATABASE_URL = "postgresql://...that connection string..."
+//      npm run copy-to-online
 //
 // It copies companies, departments, users (with their passwords), reports, "done" marks and settings,
 // keeping the same ids so links and @mentions keep working. Logins are not copied: everyone logs in again.
+// It only inserts data - it never creates or changes tables.
 // It refuses to run if the online database already has users (so it can't overwrite anything), unless you add --force.
 const path = require('path');
 const fs = require('fs');
@@ -12,13 +18,19 @@ const { openPostgres } = require('../db');
 
 async function main() {
   const url = process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL;
-  if (!url) throw new Error('Set DATABASE_URL to your Neon / Netlify DB connection string first.');
+  if (!url) throw new Error('Set DATABASE_URL to the online database connection string first (see the top of this file).');
   const file = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'portal.db');
   if (!fs.existsSync(file)) throw new Error(`No local database found at ${file}`);
 
   // open the local file read-only (any upgrades were already applied when the portal last ran)
   const src = new DatabaseSync(file, { readOnly: true });
-  const pg = await openPostgres(url, { max: 1 }); // one connection, so the copy runs as a single transaction; creates the tables if needed
+  // one connection, so the copy runs as a single transaction; data only - the deploy's migrations own the tables
+  const pg = await openPostgres(url, { max: 1, managedSchema: true });
+  const tablesReady = (await pg.get("SELECT to_regclass('public.users') AS t")).t;
+  if (!tablesReady) {
+    await pg.close();
+    throw new Error('The online database has no tables yet. Deploy the site first (Netlify creates them), then run this again.');
+  }
 
   const existing = (await pg.get('SELECT COUNT(*) AS n FROM users')).n;
   if (existing && !process.argv.includes('--force')) {

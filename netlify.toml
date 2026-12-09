@@ -1,4 +1,7 @@
-# Netlify: the screens are plain files in /public; the API runs as one Netlify Function.
+# Netlify: the screens are plain files in /public; the API runs as one Netlify Function
+# (netlify/functions/api.mjs, which handles every /api/* request).
+# The database is Netlify Database: created automatically because @netlify/database is installed;
+# its tables and the imported data come from netlify/database/migrations (applied on each deploy).
 [build]
   publish = "public"
   command = "echo 'No build step needed'"
@@ -10,13 +13,6 @@
   node_bundler = "esbuild"
   # keep these as normal packages (pdfkit reads its font files from disk)
   external_node_modules = ["pdfkit", "pg", "express"]
-
-# all API calls go to the function
-[[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/api/:splat"
-  status = 200
-  force = true
 
 # basic security headers for every page
 [[headers]]

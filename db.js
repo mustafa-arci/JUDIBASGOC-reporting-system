@@ -1,7 +1,9 @@
 // Database layer: the same async API on top of either
-//   - Postgres  (online / Netlify): set NETLIFY_DATABASE_URL or DATABASE_URL  (e.g. a Neon connection string)
-//   - SQLite    (local):            used when no database URL is set; file = data/portal.db
-//   - PGlite    (tests only):       DATABASE_URL=pglite:  (in-memory Postgres)
+//   - Netlify Database (online): found automatically on Netlify (NETLIFY_DB_URL). Its tables come from the
+//                                migration files in netlify/database/migrations, which Netlify applies on deploy.
+//   - Any other Postgres:        set DATABASE_URL (e.g. a Neon connection string); tables are created on start
+//   - SQLite    (local):         used when no database URL is set; file = data/portal.db
+//   - PGlite    (tests only):    DATABASE_URL=pglite:  (in-memory Postgres)
 // Queries are written once with "?" placeholders; for Postgres they become $1, $2, ...
 //
 //   await db.all(sql, [args])  -> rows
@@ -12,7 +14,6 @@
 const path = require('path');
 const fs = require('fs');
 
-const DB_URL = process.env.NETLIFY_DATABASE_URL || process.env.DATABASE_URL || '';
 const ROLE_CHECK = "role IN ('super_admin','director','asst_director','management','hr','team_lead','employee')";
 
 // timestamps are stored as UTC text "YYYY-MM-DD HH:MM:SS" in both databases
@@ -151,7 +152,8 @@ async function openPostgres(url, opts = {}) {
     exec = (sql) => pool.query(sql);
     close = () => pool.end();
   }
-  await exec(PG_SCHEMA);
+  // Netlify Database: tables are created by the deploy's migrations, never at runtime
+  if (!opts.managedSchema) await exec(PG_SCHEMA);
   return {
     dialect: 'postgres',
     all: async (sql, args) => (await q(sql, args)).rows,
@@ -220,10 +222,31 @@ function migrateSqlite(db) {
   }
 }
 
+// Which database to use, in order: Netlify Database, then DATABASE_URL, then the local SQLite file.
+async function pickDatabase() {
+  if (process.env.NETLIFY_DB_URL) return { url: process.env.NETLIFY_DB_URL, managedSchema: true };
+  const onNetlify = !!(process.env.NETLIFY || process.env.NETLIFY_DEV || process.env.SITE_ID || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  if (onNetlify) {
+    try {
+      const { getConnectionString } = await import('@netlify/database');
+      const url = getConnectionString();
+      if (url) return { url, managedSchema: true };
+    } catch (e) { /* not set up on this site: fall through */ }
+  }
+  const url = process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL || '';
+  if (url) return { url, managedSchema: false };
+  if (onNetlify) throw new Error('No database found on Netlify. Make sure @netlify/database is installed and the site has been deployed.');
+  return null; // local SQLite
+}
+
 // one shared connection per process (a warm Netlify function reuses it)
 let opening = null;
 function openDb() {
-  if (!opening) opening = (DB_URL ? openPostgres(DB_URL) : Promise.resolve(openSqlite())).catch((e) => { opening = null; throw e; });
+  if (!opening) {
+    opening = pickDatabase()
+      .then((pick) => (pick ? openPostgres(pick.url, { managedSchema: pick.managedSchema }) : openSqlite()))
+      .catch((e) => { opening = null; throw e; });
+  }
   return opening;
 }
 

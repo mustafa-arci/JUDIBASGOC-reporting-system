@@ -13,10 +13,10 @@
     "node": ">=22.13"
   },
   "dependencies": {
+    "@netlify/database": "^2.0.4",
     "express": "^4.21.2",
     "pdfkit": "^0.15.2",
-    "pg": "^8.23.1",
-    "serverless-http": "^4.0.0"
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.2"

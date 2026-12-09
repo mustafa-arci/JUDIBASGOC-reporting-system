@@ -1,0 +1,2 @@
+# Netlify checks migration files byte-for-byte: never change their line endings
+netlify/database/migrations/** -text
