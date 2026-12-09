@@ -341,6 +341,24 @@ function createApp({ serveStatic = true } = {}) {
 
   // One-time import of the whole Netlify database (scripts/copy-from-netlify.js --to ...). REPLACES all data.
   // Only open while IMPORT_TOKEN_SHA256 is set in the host's settings, and only with the matching token.
+  // One-time Super Admin login reset (scripts/reset-super-admin.js). Only open while RESET_TOKEN_SHA256 is set
+  // in the host's settings, and only with the matching token. Without a password it lists the Super Admin email(s).
+  app.post('/api/admin/reset-super', async (req, res) => {
+    const want = process.env.RESET_TOKEN_SHA256 || '';
+    if (!/^[0-9a-f]{64}$/.test(want)) return bad(res, 'Not found', 404);
+    const hash = crypto.createHash('sha256').update(String(req.headers['x-reset-token'] || '')).digest('hex');
+    if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(want))) return bad(res, 'Wrong reset token', 403);
+    const admins = await db.all("SELECT id, name, email FROM users WHERE role = 'super_admin' ORDER BY id");
+    const { email, password } = req.body || {};
+    if (!password) return res.json({ super_admins: admins.map((a) => ({ name: a.name, email: a.email })) });
+    if (String(password).length < 8) return bad(res, 'Password must be at least 8 characters');
+    const u = admins.find((a) => a.email.toLowerCase() === String(email || '').trim().toLowerCase());
+    if (!u) return bad(res, 'No Super Admin with that email', 404);
+    await db.run('UPDATE users SET password_hash = ?, active = 1 WHERE id = ?', [hashPassword(String(password)), u.id]);
+    await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+    res.json({ ok: true, email: u.email });
+  });
+
   app.post('/api/admin/import', async (req, res) => {
     const want = process.env.IMPORT_TOKEN_SHA256 || '';
     if (!/^[0-9a-f]{64}$/.test(want)) return bad(res, 'Not found', 404);

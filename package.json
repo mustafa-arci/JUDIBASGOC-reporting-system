@@ -8,7 +8,8 @@
     "start": "node server.js",
     "copy-to-online": "node scripts/copy-to-postgres.js",
     "embed-logo": "node scripts/embed-logo.js",
-    "copy-from-netlify": "node scripts/copy-from-netlify.js"
+    "copy-from-netlify": "node scripts/copy-from-netlify.js",
+    "reset-super-admin": "node scripts/reset-super-admin.js"
   },
   "engines": {
     "node": ">=22.13"
