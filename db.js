@@ -258,9 +258,10 @@ async function pickDatabase() {
       if (url) return { url, managedSchema: true };
     } catch (e) { /* not set up on this site: fall through */ }
   }
-  const url = process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL || '';
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.NETLIFY_DATABASE_URL || '';
   if (url) return { url, managedSchema: false };
   if (onNetlify) throw new Error('No database found on Netlify. Make sure @netlify/database is installed and the site has been deployed.');
+  if (process.env.PORTAL_ON_VERCEL === '1' || process.env.VERCEL) throw new Error('No database found on Vercel. Add a Postgres database (Neon) to the project in Vercel > Storage, then redeploy.');
   return null; // local SQLite
 }
 

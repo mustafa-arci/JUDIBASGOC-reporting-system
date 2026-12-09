@@ -28,9 +28,10 @@ const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 
 
 let db; // set by the first request (see ensureDb)
 
-// One-time code needed to create the first Super Admin on the public (Netlify) site. Only the fingerprint is stored.
+// One-time code needed to create the first Super Admin on the public (Netlify / Vercel) site. Only the fingerprint is stored.
 const ONLINE_SETUP_CODE_SHA256 = '8b86374ecc1b629549dbddd4ac8f69cbc7d0c352784e0d4759295d694daa3e50';
-const setupCodeRequired = () => process.env.PORTAL_ON_NETLIFY === '1' && process.env.ALLOW_ONLINE_SETUP !== '1';
+const isOnline = () => process.env.PORTAL_ON_NETLIFY === '1' || process.env.PORTAL_ON_VERCEL === '1' || !!process.env.VERCEL;
+const setupCodeRequired = () => isOnline() && process.env.ALLOW_ONLINE_SETUP !== '1';
 
 // ---------- helpers ----------
 function hashPassword(pw) {

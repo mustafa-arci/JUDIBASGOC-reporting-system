@@ -77,6 +77,13 @@ and refuses to run if the online database already has users.
 | `APP_TIMEZONE` | No | Time zone for "today" (default `Asia/Karachi`) |
 | `ALLOW_ONLINE_SETUP` | No | `1` allows creating the first Super Admin on the public site |
 
+## Online on Vercel
+
+`vercel.json` serves `public/` and runs the API as one Vercel Function (`api/index.js`, all `/api/*` requests).
+The data lives in a **Postgres database (Neon)** added in Vercel > Storage, which sets `DATABASE_URL`.
+The app creates its own tables on first use. Every push to `main` on GitHub deploys automatically.
+Creating the first Super Admin needs the one-time setup code (as on Netlify).
+
 ## Data
 
 - **Online:** in Netlify Database. Netlify takes a snapshot each time the site is published.
