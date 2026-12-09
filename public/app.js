@@ -11,8 +11,8 @@ const ROLE_LABEL = {
 const ROLE_HELP = {
   director: 'Views every report in every company. Submits own daily report.',
   asst_director: 'Views every report in every company. Submits own daily report.',
-  management: "CEO, Manager or Executive of one company. Views every report in their own company. Submits own daily report.",
-  hr: "Views reports of every company, except Director and Asst. Director reports and departments hidden from HR (Finance). Sees the complete team of every company and can add or edit anyone except Super Admins. Submits own daily report.",
+  management: "CEO, Manager or Executive of one company. Views every report in their own company and can edit its departments' report forms. Submits own daily report.",
+  hr: "Views reports of every company, except Director and Asst. Director reports and departments hidden from HR (Finance). Sees the complete team of every company and can add or edit anyone except Super Admins. Can edit the report forms of the departments it can see. Submits own daily report.",
   team_lead: "Views their own department's reports (not leadership's). Submits own daily report.",
   employee: 'Submits and views their own daily reports.',
   super_admin: 'Manages companies, departments, forms and users. Sees everything. Does not submit reports.',
@@ -130,6 +130,8 @@ const seesAll = () => ['super_admin', 'director', 'asst_director'].includes(role
 // HR (one department in Judibas GOC) works across every company, minus leadership reports
 const allCompanies = () => seesAll() || role() === 'hr';
 const managesUsers = () => isSuper() || role() === 'hr';
+// report forms: Super Admin (everything), C-D & Management (own company), HR (departments it can see)
+const editsForms = () => isSuper() || ['management', 'hr'].includes(role());
 const submitsReports = () => S.user && !isSuper();
 function homeHash() { return '#/dashboard'; }
 function reportsHash() {
@@ -171,7 +173,8 @@ function shell(content) {
     ${link('#/admin/companies', 'Companies')}
     ${link('#/admin/departments', 'Departments & forms', (x) => x.startsWith('#/admin/dep'))}
     ${link('#/admin/users', 'Team members')}`;
-  else if (managesUsers()) nav += `<div class="sec">HR</div>${link('#/admin/users', '👤 Team members')}`;
+  else if (role() === 'hr') nav += `<div class="sec">HR</div>${link('#/admin/users', '👤 Team members')}${link('#/admin/departments', '📝 Department forms', (x) => x.startsWith('#/admin/dep'))}`;
+  else if (role() === 'management') nav += `<div class="sec">C-D & Management</div>${link('#/admin/departments', '📝 Department forms', (x) => x.startsWith('#/admin/dep'))}`;
   $app.innerHTML = `
   <div class="shell">
     <nav class="side">
@@ -784,11 +787,11 @@ async function viewAdminDepts() {
   const [{ companies }, depts] = await Promise.all([api('GET', '/api/companies'), api('GET', `/api/departments${cid ? `?company_id=${cid}` : ''}`)]);
   shell(`
     <div class="page-head">
-      <div>${crumbs([{ label: 'Super Admin' }, { label: 'Departments & forms' }])}<h1>Departments & report forms</h1>
-        <div class="muted">Each department has its own daily report form.</div></div>
+      <div>${crumbs([{ label: isSuper() ? 'Super Admin' : ROLE_LABEL[role()] }, { label: 'Departments & forms' }])}<h1>${isSuper() ? 'Departments & report forms' : 'Department report forms'}</h1>
+        <div class="muted">${isSuper() ? 'Each department has its own daily report form.' : 'You can change the questions of these departments’ daily report forms.'}</div></div>
       <div class="actions">
         <select id="cf" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-        <a class="btn" href="#/admin/dept/new${cid ? `?company=${cid}` : ''}">+ New department</a>
+        ${isSuper() ? `<a class="btn" href="#/admin/dept/new${cid ? `?company=${cid}` : ''}">+ New department</a>` : ''}
       </div>
     </div>
     ${!companies.length ? `<div class="empty">Add a company first. <a href="#/admin/companies">Add company</a></div>` :
@@ -1056,6 +1059,8 @@ const newId = () => 'f_' + Math.random().toString(36).slice(2, 10);
 
 async function viewDeptEditor(id) {
   const isNew = id === 'new';
+  if (isNew && !isSuper()) return go('#/admin/departments');
+  const formsOnly = !isSuper(); // C-D & Management / HR: questions only
   const { companies } = await api('GET', '/api/companies');
   if (!companies.length) return go('#/admin/companies');
   const d = isNew ? { name: '', description: '', company_id: Number(hashQuery().get('company')) || companies[0].id, fields: [] } : await api('GET', `/api/departments/${id}`);
@@ -1063,17 +1068,18 @@ async function viewDeptEditor(id) {
 
   shell(`
     <div class="page-head">
-      <div>${crumbs([{ label: 'Super Admin' }, { label: 'Departments', href: '#/admin/departments' }, { label: isNew ? 'New' : d.name }])}
+      <div>${crumbs([{ label: isSuper() ? 'Super Admin' : ROLE_LABEL[role()] }, { label: 'Departments', href: '#/admin/departments' }, { label: isNew ? 'New' : d.name }])}
         <h1>${isNew ? 'New department' : esc(d.name)}</h1></div>
-      <div class="actions">${isNew ? '' : '<button class="danger sm" id="del">Delete department</button>'}</div>
+      <div class="actions">${isNew || formsOnly ? '' : '<button class="danger sm" id="del">Delete department</button>'}</div>
     </div>
     <div class="two">
       <div>
         <div class="panel">
-          <label class="f"><span>Company</span><select id="dc">${companies.map((c) => `<option value="${c.id}" ${c.id === d.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-          <label class="f"><span>Department name</span><input type="text" id="dn" value="${esc(d.name)}" placeholder="e.g. Sales"></label>
-          <label class="f"><span>Description (optional)</span><input type="text" id="dd" value="${esc(d.description)}"></label>
-          <label class="check"><input type="checkbox" id="dh" ${(isNew ? /financ|director/i.test(d.name) : Number(d.hidden_from_hr)) ? 'checked' : ''}> <span><b>Hide from HR</b>: HR can't see this department's reports or people (on by default for Finance and Director departments)</span></label>
+          ${formsOnly ? '<div class="locked-note">🔒 You can change this form’s questions. Department name, company and settings are managed by the Super Admin.</div>' : ''}
+          <label class="f"><span>Company</span><select id="dc" ${formsOnly ? 'disabled' : ''}>${companies.map((c) => `<option value="${c.id}" ${c.id === d.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+          <label class="f"><span>Department name</span><input type="text" id="dn" value="${esc(d.name)}" placeholder="e.g. Sales" ${formsOnly ? 'disabled' : ''}></label>
+          <label class="f"><span>Description (optional)</span><input type="text" id="dd" value="${esc(d.description)}" ${formsOnly ? 'disabled' : ''}></label>
+          <label class="check" style="${formsOnly ? 'display:none' : ''}"><input type="checkbox" id="dh" ${(isNew ? /financ|director/i.test(d.name) : Number(d.hidden_from_hr)) ? 'checked' : ''}> <span><b>Hide from HR</b>: HR can't see this department's reports or people (on by default for Finance and Director departments)</span></label>
         </div>
         <div class="panel">
           <div class="page-head" style="margin-bottom:12px"><h2 style="margin:0">Report form questions</h2>
@@ -1157,7 +1163,7 @@ async function viewDeptEditor(id) {
       go(`#/admin/departments?company=${saved.company_id}`);
     } catch (er) { qs('#err').textContent = er.message; }
   };
-  if (!isNew) qs('#del').onclick = async () => {
+  if (!isNew && !formsOnly) qs('#del').onclick = async () => {
     if (!confirm(`Delete "${d.name}"?`)) return;
     try { await api('DELETE', `/api/departments/${id}`); toast('Department deleted'); go('#/admin/departments'); }
     catch (er) { toast(er.message, true); }
@@ -1257,8 +1263,8 @@ const ROUTES = [
   [/^#\/report\/(\d+)$/, viewReport],
   [/^#\/my$/, viewMy],
   [/^#\/admin\/companies$/, viewAdminCompanies, true],
-  [/^#\/admin\/departments$/, viewAdminDepts, true],
-  [/^#\/admin\/dept\/(new|\d+)$/, viewDeptEditor, true],
+  [/^#\/admin\/departments$/, viewAdminDepts, 'forms'],
+  [/^#\/admin\/dept\/(new|\d+)$/, viewDeptEditor, 'forms'],
   [/^#\/admin\/users$/, viewUsers, 'users'],
   [/^#\/account$/, viewAccount],
 ];
@@ -1273,7 +1279,7 @@ async function router() {
     for (const [re, fn, superOnly] of ROUTES) {
       const m = path.match(re);
       if (m) {
-        const allowed = superOnly === 'users' ? managesUsers() : !superOnly || isSuper();
+        const allowed = superOnly === 'users' ? managesUsers() : superOnly === 'forms' ? editsForms() : !superOnly || isSuper();
         if (!allowed) return go(homeHash());
         return await fn(...m.slice(1));
       }

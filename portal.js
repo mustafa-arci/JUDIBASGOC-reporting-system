@@ -91,6 +91,15 @@ const allCompanies = (u) => seesAll(u) || u.role === 'hr';
 // HR sees the complete team and can add/edit anyone except Super Admins (reports stay restricted, see visClause)
 const HR_MANAGED_ROLES = ['director', 'asst_director', 'management', 'hr', 'team_lead', 'employee'];
 const managesUsers = (u) => u.role === 'super_admin' || u.role === 'hr';
+// Who may edit a department's report form (questions only; creating/renaming/deleting stays with the Super Admin):
+//   C-D & Management -> their own company's departments;  HR -> every department it can see (not hidden from HR)
+function canEditForm(u, dept) {
+  if (!dept) return false;
+  if (u.role === 'super_admin') return true;
+  if (u.role === 'management') return dept.company_id === u.company_id;
+  if (u.role === 'hr') return !hiddenFromHr(dept);
+  return false;
+}
 function canViewCompany(u, companyId) {
   return allCompanies(u) || (['management', 'team_lead'].includes(u.role) && u.company_id === Number(companyId));
 }
@@ -502,9 +511,18 @@ function createApp({ serveStatic = true } = {}) {
     res.json(await getDept(id));
   }
   app.post('/api/departments', superOnly, (req, res) => saveDept(req, res, null));
-  app.put('/api/departments/:id', superOnly, async (req, res) => {
-    if (!(await db.get('SELECT 1 AS ok FROM departments WHERE id = ?', [Number(req.params.id)]))) return bad(res, 'Department not found', 404);
-    return saveDept(req, res, Number(req.params.id));
+  app.put('/api/departments/:id', auth, async (req, res) => {
+    const dept = await db.get('SELECT * FROM departments WHERE id = ?', [Number(req.params.id)]);
+    if (req.user.role === 'super_admin') {
+      if (!dept) return bad(res, 'Department not found', 404);
+      return saveDept(req, res, dept.id);
+    }
+    // C-D & Management (own company) and HR (departments it can see) may change the report form - questions only
+    if (!canEditForm(req.user, dept)) return bad(res, "You can't edit this department's form", 403);
+    let fields;
+    try { fields = cleanFields((req.body || {}).fields || []); } catch (e) { return bad(res, e.message); }
+    await db.run('UPDATE departments SET fields = ? WHERE id = ?', [JSON.stringify(fields), dept.id]);
+    res.json(await getDept(dept.id));
   });
   app.delete('/api/departments/:id', superOnly, async (req, res) => {
     const id = Number(req.params.id);

@@ -347,3 +347,5 @@ button.ghost:hover, .btn.ghost:hover { border-color: var(--accent); color: var(-
 /* same-day rule */
 .banner.missed { background: var(--grey-soft); border: 1px solid var(--line); }
 .locked-note { background: var(--accent-soft); color: var(--ink); border-radius: 8px; padding: 10px 12px; margin: 4px 0 10px; font-size: .9rem; }
+
+input:disabled, select:disabled, textarea:disabled { background: var(--grey-soft); color: var(--muted); cursor: not-allowed; }
