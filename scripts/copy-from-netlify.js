@@ -63,7 +63,31 @@ async function copy(srcUrl, dstUrl, { replace = false, log = console.log } = {})
 
 module.exports = { copy };
 
+// Netlify connection string straight from the Netlify CLI (never printed)
+function netlifyUrl() {
+  const { execSync } = require('child_process');
+  console.log('Getting the Netlify database connection from the Netlify CLI (it may ask you to log in)...');
+  const out = execSync('npx.cmd -y netlify-cli@latest database status --branch production --show-credentials',
+    { cwd: require('path').join(__dirname, '..'), encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] });
+  const m = out.match(/postgres(?:ql)?:\/\/[^\s"'`]+/);
+  if (!m) throw new Error('Could not find the connection string in the Netlify CLI output. Set SOURCE_DATABASE_URL yourself instead.');
+  return m[0];
+}
+
+// ask without showing what is typed / pasted
+function askHidden(question) {
+  const readline = require('readline');
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    rl.question(question, (a) => { rl.close(); process.stdout.write('\n'); resolve(a.trim()); });
+    rl._writeToOutput = (s) => { if (s.startsWith(question)) process.stdout.write(question); };
+  });
+}
+
 if (require.main === module) {
-  copy(process.env.SOURCE_DATABASE_URL, process.env.DATABASE_URL, { replace: process.argv.includes('--replace') })
-    .catch((e) => { console.error('Copy failed:', e.message); process.exit(1); });
+  (async () => {
+    const src = process.env.SOURCE_DATABASE_URL || netlifyUrl();
+    const dst = process.env.DATABASE_URL || await askHidden('Paste the Vercel/Neon DATABASE_URL (it stays hidden) and press Enter: ');
+    await copy(src, dst, { replace: process.argv.includes('--replace') });
+  })().catch((e) => { console.error('Copy failed:', e.message); process.exit(1); });
 }
