@@ -83,12 +83,18 @@ const getUser = async (id) => publicUser(await db.get(`${USER_SELECT} WHERE u.id
 
 // ---------- permissions ----------
 const seesAll = (u) => ['super_admin', ...LEADERSHIP].includes(u.role);
+// HR is one department (Judibas GOC) serving every company: it works across all companies,
+// but still never sees Director / Asst. Director / C-D & Management reports.
+const allCompanies = (u) => seesAll(u) || u.role === 'hr';
+// Who may add/edit team members: Super Admin (anyone) and HR (only these roles)
+const HR_MANAGED_ROLES = ['employee', 'team_lead'];
+const managesUsers = (u) => u.role === 'super_admin' || u.role === 'hr';
 function canViewCompany(u, companyId) {
-  return seesAll(u) || (['management', 'hr', 'team_lead'].includes(u.role) && u.company_id === Number(companyId));
+  return allCompanies(u) || (['management', 'team_lead'].includes(u.role) && u.company_id === Number(companyId));
 }
 function canViewDept(u, dept) {
-  if (seesAll(u)) return true;
-  if (u.role === 'management' || u.role === 'hr') return dept.company_id === u.company_id;
+  if (allCompanies(u)) return true;
+  if (u.role === 'management') return dept.company_id === u.company_id;
   if (u.role === 'team_lead') return dept.id === u.department_id;
   return false;
 }
@@ -99,7 +105,7 @@ function visClause(u, ua = 'u', da = 'd') {
   const own = `${ua}.id = ?`;
   const notLeadership = `${ua}.role NOT IN (${HIDDEN_FROM_STAFF.map((r) => `'${r}'`).join(',')})`;
   if (u.role === 'management') return { sql: `(${da}.company_id = ? OR ${own})`, args: [u.company_id, u.id] };
-  if (u.role === 'hr') return { sql: `((${da}.company_id = ? AND ${notLeadership}) OR ${own})`, args: [u.company_id, u.id] };
+  if (u.role === 'hr') return { sql: `(${notLeadership} OR ${own})`, args: [u.id] }; // every company, minus leadership
   if (u.role === 'team_lead') return { sql: `((${da}.id = ? AND ${notLeadership}) OR ${own})`, args: [u.department_id, u.id] };
   return { sql: own, args: [u.id] };
 }
@@ -197,8 +203,8 @@ async function mentionable(u) {
   const all = await db.all(`SELECT u.id, u.name, u.role, u.designation, u.company_id, d.name AS department_name, c.name AS company_name
     FROM users u LEFT JOIN departments d ON d.id = u.department_id LEFT JOIN companies c ON c.id = u.company_id
     WHERE u.active = 1 ORDER BY u.name`);
-  if (seesAll(u)) return all;
-  return all.filter((p) => p.company_id === u.company_id || ['super_admin', 'director', 'asst_director'].includes(p.role));
+  if (allCompanies(u)) return all;
+  return all.filter((p) => p.company_id === u.company_id || ['super_admin', 'director', 'asst_director', 'hr'].includes(p.role));
 }
 // Turn "@Full Name" into tokens. Returns { text, unknown: [names typed that match nobody] }.
 function resolveMentions(text, people) {
@@ -495,16 +501,22 @@ function createApp({ serveStatic = true } = {}) {
     res.json({ ok: true });
   });
 
-  // --- users (super admin) ---
-  app.get('/api/users', superOnly, async (req, res) => {
-    const where = req.query.company_id ? 'WHERE u.company_id = ?' : '';
-    const args = req.query.company_id ? [Number(req.query.company_id)] : [];
-    res.json((await db.all(`${USER_SELECT} ${where} ORDER BY u.name`, args)).map(publicUser));
+  // --- users: Super Admin manages everyone; HR manages Employees and Team Leads in any company ---
+  const userAdmin = (req, res, next) => (req.user && managesUsers(req.user) ? next() : bad(res, 'Only the Super Admin or HR can manage team members', 403));
+  const hrMayManage = (role) => HR_MANAGED_ROLES.includes(role);
+  app.get('/api/users', userAdmin, async (req, res) => {
+    const where = []; const args = [];
+    if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
+    // HR sees the people it manages plus fellow HR (read-only), not leadership or the Super Admin
+    if (req.user.role === 'hr') where.push(`u.role IN (${[...HR_MANAGED_ROLES, 'hr'].map((r) => `'${r}'`).join(',')})`);
+    res.json((await db.all(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.name`, args))
+      .map((u) => ({ ...publicUser(u), can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
   });
-  app.post('/api/users', superOnly, async (req, res) => {
+  app.post('/api/users', userAdmin, async (req, res) => {
     const b = req.body || {};
     if (!b.name || !b.email || !b.password) return bad(res, 'Name, email and password are required');
     if (String(b.password).length < 8) return bad(res, 'Password must be at least 8 characters');
+    if (req.user.role === 'hr' && !hrMayManage(b.role)) return bad(res, 'HR can add Employees and Team Leads only', 403);
     let p; try { p = await placement(b); } catch (e) { return bad(res, e.message); }
     try {
       const r = await db.get('INSERT INTO users (name, email, password_hash, role, company_id, department_id, designation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
@@ -515,10 +527,14 @@ function createApp({ serveStatic = true } = {}) {
       throw e;
     }
   });
-  app.put('/api/users/:id', superOnly, async (req, res) => {
+  app.put('/api/users/:id', userAdmin, async (req, res) => {
     const b = req.body || {};
     const u = await db.get('SELECT * FROM users WHERE id = ?', [Number(req.params.id)]);
     if (!u) return bad(res, 'User not found', 404);
+    if (req.user.role === 'hr') {
+      if (!hrMayManage(u.role)) return bad(res, 'HR can edit Employees and Team Leads only', 403);
+      if (b.role !== undefined && !hrMayManage(b.role)) return bad(res, 'HR can give the Employee or Team Lead role only', 403);
+    }
     let p; try { p = await placement(b, u); } catch (e) { return bad(res, e.message); }
     const active = b.active === undefined ? u.active : (b.active ? 1 : 0);
     if (u.role === 'super_admin' && (p.role !== 'super_admin' || !active)) {
@@ -621,7 +637,7 @@ function createApp({ serveStatic = true } = {}) {
       out.week = days.map((d) => ({ date: d, submitted: (subBy[d] || new Set()).size, people: people.length }));
 
       // progress per company (multi-company viewers) or per department
-      const byCompany = seesAll(u) && new Set(people.map((p) => p.company_id)).size !== 1;
+      const byCompany = allCompanies(u) && new Set(people.map((p) => p.company_id)).size !== 1;
       const groups = new Map();
       const addGroup = (key, init) => { if (!groups.has(key)) groups.set(key, { ...init, people: 0, submitted: 0 }); return groups.get(key); };
       if (byCompany) for (const c of companies) addGroup(c.id, { id: c.id, name: c.name, type: 'company' });

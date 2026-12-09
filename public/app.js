@@ -12,7 +12,7 @@ const ROLE_HELP = {
   director: 'Views every report in every company. Submits own daily report.',
   asst_director: 'Views every report in every company. Submits own daily report.',
   management: "CEO, Manager or Executive of one company. Views every report in their own company. Submits own daily report.",
-  hr: "Views all reports in their company, except Director, Asst. Director and C-D & Management reports. Submits own daily report.",
+  hr: "Views reports of every company, except Director, Asst. Director and C-D & Management reports. Can add and edit Employees and Team Leads in any company. Submits own daily report.",
   team_lead: "Views their own department's reports (not leadership's). Submits own daily report.",
   employee: 'Submits and views their own daily reports.',
   super_admin: 'Manages companies, departments, forms and users. Sees everything. Does not submit reports.',
@@ -127,18 +127,21 @@ function addDays(iso, n) {
 const role = () => S.user && S.user.role;
 const isSuper = () => role() === 'super_admin';
 const seesAll = () => ['super_admin', 'director', 'asst_director'].includes(role());
+// HR (one department in Judibas GOC) works across every company, minus leadership reports
+const allCompanies = () => seesAll() || role() === 'hr';
+const managesUsers = () => isSuper() || role() === 'hr';
 const submitsReports = () => S.user && !isSuper();
 function homeHash() { return '#/dashboard'; }
 function reportsHash() {
-  if (seesAll()) return '#/';
+  if (allCompanies()) return '#/';
   if (['management', 'hr'].includes(role()) && S.user.company_id) return `#/company/${S.user.company_id}`;
   if (role() === 'team_lead' && S.user.department_id) return `#/dept/${S.user.department_id}`;
   return '#/my';
 }
 // breadcrumb links only where the viewer is allowed to go
-const canOpenCompanies = () => seesAll();
-const canOpenCompany = (cid) => seesAll() || (['management', 'hr', 'team_lead'].includes(role()) && S.user.company_id === cid);
-const canOpenDept = (dept) => seesAll() || (['management', 'hr'].includes(role()) && S.user.company_id === dept.company_id) || (role() === 'team_lead' && S.user.department_id === dept.id);
+const canOpenCompanies = () => allCompanies();
+const canOpenCompany = (cid) => allCompanies() || (['management', 'hr', 'team_lead'].includes(role()) && S.user.company_id === cid);
+const canOpenDept = (dept) => allCompanies() || (['management', 'hr'].includes(role()) && S.user.company_id === dept.company_id) || (role() === 'team_lead' && S.user.department_id === dept.id);
 function trail({ company, dept, last }) {
   const items = [];
   items.push(canOpenCompanies() ? { label: 'Companies', href: '#/' } : { label: 'Companies' });
@@ -160,7 +163,7 @@ function shell(content) {
   const browse = (x) => x === '#/' || x.startsWith('#/company') || x.startsWith('#/dept') || x.startsWith('#/report/');
   const pendBadge = S.pendingCount ? ` <span class="nav-badge" title="${S.pendingCount} pending on you">${S.pendingCount}</span>` : '';
   let nav = link('#/dashboard', `📊 Dashboard${pendBadge}`) + link('#/reports', '🔎 Reports');
-  if (seesAll()) nav += link('#/', '🏢 All companies', browse);
+  if (allCompanies()) nav += link('#/', '🏢 All companies', browse);
   else if (['management', 'hr'].includes(role())) nav += link(`#/company/${S.user.company_id}`, '🏢 My company', browse);
   else if (role() === 'team_lead') nav += link(`#/dept/${S.user.department_id}`, '👥 My team', browse);
   if (submitsReports()) nav += link('#/my', '📝 My daily report');
@@ -168,11 +171,12 @@ function shell(content) {
     ${link('#/admin/companies', 'Companies')}
     ${link('#/admin/departments', 'Departments & forms', (x) => x.startsWith('#/admin/dep'))}
     ${link('#/admin/users', 'Team members')}`;
+  else if (managesUsers()) nav += `<div class="sec">HR</div>${link('#/admin/users', '👤 Team members')}`;
   $app.innerHTML = `
   <div class="shell">
     <nav class="side">
       <div class="logo"><img src="/logo-white.png" alt="Judibas G.O.C"></div>
-      <div class="brand">Daily Reports<small>${esc(S.user.company_name || (seesAll() ? 'All companies' : ''))}</small></div>
+      <div class="brand">Daily Reports<small>${esc(S.user.company_name || (allCompanies() ? 'All companies' : ''))}</small></div>
       ${nav}
       <div class="sec">Account</div>
       ${link('#/account', 'Change password')}
@@ -338,7 +342,7 @@ function pendingPanel(p) {
     : `<div class="pend-item">
          <div class="pend-body"><div class="pend-text">${mentionHtml(it.text)}</div>
            <div class="small muted">${it.kind === 'self' ? `From your report on ${fmtDate(it.date)}`
-             : `${esc(it.from)} ${roleBadge(it.from_role)} · ${esc(it.dept)}${seesAll() ? ' · ' + esc(it.company) : ''} · ${fmtDate(it.date)}`} · <i>${esc(it.field)}</i></div></div>
+             : `${esc(it.from)} ${roleBadge(it.from_role)} · ${esc(it.dept)}${allCompanies() ? ' · ' + esc(it.company) : ''} · ${fmtDate(it.date)}`} · <i>${esc(it.field)}</i></div></div>
          <div class="pend-actions">${it.can_open ? `<a class="btn ghost sm" href="#/report/${it.report_id}">Open</a>` : ''}
            <button type="button" class="sm done-btn" data-r="${it.report_id}" data-f="${esc(it.field_id)}">✓ Done</button></div>
        </div>`);
@@ -385,7 +389,8 @@ async function viewDashboard() {
   // quick actions
   const qa = [];
   if (isSuper()) qa.push('<a class="btn ghost sm" href="#/admin/companies">+ Company</a>', '<a class="btn ghost sm" href="#/admin/dept/new">+ Department</a>', '<a class="btn ghost sm" href="#/admin/users">+ Team member</a>');
-  if (['management', 'hr'].includes(role())) qa.push(`<a class="btn ghost sm" href="/api/companies/${S.user.company_id}/export.pdf?from=${d.date}&to=${d.date}" download>⬇ Company PDF</a>`);
+  if (role() === 'management') qa.push(`<a class="btn ghost sm" href="/api/companies/${S.user.company_id}/export.pdf?from=${d.date}&to=${d.date}" download>⬇ Company PDF</a>`);
+  if (role() === 'hr') qa.push('<a class="btn ghost sm" href="#/admin/users">+ Team member</a>');
   if (role() === 'team_lead') qa.push(`<a class="btn ghost sm" href="/api/departments/${S.user.department_id}/export.pdf?from=${d.date}&to=${d.date}" download>⬇ Team PDF</a>`);
   if (d.canSeeOthers) qa.push(`<a class="btn ghost sm" href="${reportsHash()}">Browse reports</a>`);
 
@@ -409,11 +414,11 @@ async function viewDashboard() {
     const attention = d.attention.length ? d.attention.map((a) => `
       <a class="feed-item" href="#/report/${a.id}">
         <div class="feed-top"><b>${esc(a.user_name)}</b>${statusBadge(a.status)}</div>
-        <div class="small muted">${esc(a.department_name)}${seesAll() ? ' · ' + esc(a.company_name) : ''}</div>
+        <div class="small muted">${esc(a.department_name)}${allCompanies() ? ' · ' + esc(a.company_name) : ''}</div>
         ${a.summary ? `<div class="small feed-text">${mentionHtml(a.summary)}</div>` : ''}
       </a>`).join('') : `<p class="muted small">No report ${dayWord} is marked "Needs Attention", "Off Track", "Blocked" or "Behind Target". 👍</p>`;
     const byDept = {};
-    d.missing.forEach((m) => { const k = seesAll() ? `${m.company} · ${m.dept}` : m.dept; (byDept[k] ||= []).push(m); });
+    d.missing.forEach((m) => { const k = allCompanies() ? `${m.company} · ${m.dept}` : m.dept; (byDept[k] ||= []).push(m); });
     const missingHtml = missing ? Object.entries(byDept).map(([k, list]) => `
       <div class="miss-group"><div class="small muted">${esc(k)}</div>
         <div class="chips">${list.map((m) => `<span class="chip">${esc(m.name)}</span>`).join('')}</div></div>`).join('')
@@ -442,7 +447,7 @@ async function viewDashboard() {
 
   const recent = d.recent.length ? d.recent.map((r) => `
     <a class="feed-item row" href="#/report/${r.id}">
-      <div><b>${esc(r.user_name)}</b> <span class="small muted">${esc(r.department_name)}${seesAll() ? ' · ' + esc(r.company_name) : ''}</span></div>
+      <div><b>${esc(r.user_name)}</b> <span class="small muted">${esc(r.department_name)}${allCompanies() ? ' · ' + esc(r.company_name) : ''}</span></div>
       <div class="small muted">${fmtDate(r.report_date)}</div>
     </a>`).join('') : '<p class="muted small">No reports yet.</p>';
 
@@ -478,7 +483,7 @@ async function viewReports() {
     from: q.get('from') || addDays(S.today, -6), to: q.get('to') || S.today,
   };
   const others = role() !== 'employee';
-  const multiCompany = seesAll();
+  const multiCompany = allCompanies();
   const [companies, depts, people] = others ? await Promise.all([
     multiCompany ? api('GET', '/api/companies').then((x) => x.companies) : Promise.resolve([]),
     api('GET', `/api/departments${f.company ? `?company_id=${f.company}` : ''}`),
@@ -556,7 +561,7 @@ async function viewReports() {
 
 // ---------- 1. Companies ----------
 async function viewCompanies() {
-  if (!seesAll()) return go(reportsHash());
+  if (!allCompanies()) return go(reportsHash());
   const date = hashQuery().get('date') || S.today;
   const o = await api('GET', `/api/companies?date=${date}`);
   const mem = o.companies.reduce((a, c) => a + c.members, 0), sub = o.companies.reduce((a, c) => a + c.submitted, 0);
@@ -1148,14 +1153,16 @@ async function viewUsers() {
   const [users, depts, { companies }] = await Promise.all([
     api('GET', `/api/users${cid ? `?company_id=${cid}` : ''}`), api('GET', '/api/departments'), api('GET', '/api/companies'),
   ]);
-  const editing = editId ? users.find((u) => String(u.id) === editId) : null;
+  const editing = editId ? users.find((x) => String(x.id) === editId && x.can_edit !== false) || null : null;
   const u = editing || { name: '', email: '', role: 'employee', company_id: Number(cid) || (companies[0] && companies[0].id), department_id: null, active: true };
+  // HR may only give these roles; Super Admin may give any
+  const roleChoices = isSuper() ? Object.keys(ROLE_LABEL) : ['employee', 'team_lead'];
   const deptOptions = (companyId, sel) => {
     const list = depts.filter((d) => d.company_id === Number(companyId));
     return list.length ? list.map((d) => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join('') : '<option value="">— No departments in this company —</option>';
   };
   shell(`
-    <div class="page-head"><div>${crumbs([{ label: 'Super Admin' }, { label: 'Team members' }])}<h1>Team members</h1>
+    <div class="page-head"><div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Team members' }])}<h1>Team members</h1>
       <div class="muted">Create logins. What each person can see depends on their role.</div></div>
       <select id="cfilter" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
     </div>
@@ -1164,7 +1171,7 @@ async function viewUsers() {
         ${users.length ? `<table><thead><tr><th>Name</th><th>Company / Department</th><th>Role</th><th></th></tr></thead><tbody>
         ${users.map((x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Disabled</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div></td>
           <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
-          <td>${ROLE_LABEL[x.role]}</td><td><a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a></td></tr>`).join('')}
+          <td>${ROLE_LABEL[x.role]}</td><td>${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>`}</td></tr>`).join('')}
         </tbody></table>` : '<div class="empty" style="border:0">No team members here yet.</div>'}
       </div>
       <form class="panel" id="uf">
@@ -1174,7 +1181,7 @@ async function viewUsers() {
         <label class="f"><span>Email (login)</span><input type="email" name="email" value="${esc(u.email)}" required></label>
         <label class="f"><span>${editing ? 'New password (leave empty to keep)' : 'Password'}</span><input type="text" name="password" ${editing ? '' : 'required'} minlength="8" autocomplete="new-password"><div class="help">At least 8 characters. Share it privately; they can change it after logging in.</div></label>
         <label class="f"><span>Role</span><select name="role" id="ur">
-          ${Object.keys(ROLE_LABEL).map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}
+          ${roleChoices.map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}
         </select><div class="help" id="rh"></div></label>
         <div id="place">
           <label class="f"><span>Company</span><select id="uc">${companies.map((c) => `<option value="${c.id}" ${c.id === u.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
@@ -1235,7 +1242,7 @@ const ROUTES = [
   [/^#\/admin\/companies$/, viewAdminCompanies, true],
   [/^#\/admin\/departments$/, viewAdminDepts, true],
   [/^#\/admin\/dept\/(new|\d+)$/, viewDeptEditor, true],
-  [/^#\/admin\/users$/, viewUsers, true],
+  [/^#\/admin\/users$/, viewUsers, 'users'],
   [/^#\/account$/, viewAccount],
 ];
 async function router() {
@@ -1248,7 +1255,11 @@ async function router() {
     if (path === '#/login' || path === '#/setup' || path === '#' ) return go(homeHash());
     for (const [re, fn, superOnly] of ROUTES) {
       const m = path.match(re);
-      if (m) { if (superOnly && !isSuper()) return go(homeHash()); return await fn(...m.slice(1)); }
+      if (m) {
+        const allowed = superOnly === 'users' ? managesUsers() : !superOnly || isSuper();
+        if (!allowed) return go(homeHash());
+        return await fn(...m.slice(1));
+      }
     }
     go(homeHash());
   } catch (er) {
