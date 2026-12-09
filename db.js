@@ -225,7 +225,7 @@ function migrateSqlite(db) {
 // Which database to use, in order: Netlify Database, then DATABASE_URL, then the local SQLite file.
 async function pickDatabase() {
   if (process.env.NETLIFY_DB_URL) return { url: process.env.NETLIFY_DB_URL, managedSchema: true };
-  const onNetlify = !!(process.env.NETLIFY || process.env.NETLIFY_DEV || process.env.SITE_ID || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const onNetlify = process.env.PORTAL_ON_NETLIFY === '1' || !!(process.env.NETLIFY || process.env.NETLIFY_DEV || process.env.SITE_ID);
   if (onNetlify) {
     try {
       const { getConnectionString } = await import('@netlify/database');

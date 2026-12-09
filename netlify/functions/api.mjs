@@ -4,6 +4,7 @@ import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { createRequire } from 'node:module';
 
+process.env.PORTAL_ON_NETLIFY = '1'; // tells portal.js / db.js they are running online
 const require = createRequire(import.meta.url);
 const { createApp } = require('../../portal.js');
 

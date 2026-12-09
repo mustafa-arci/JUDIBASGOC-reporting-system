@@ -328,6 +328,12 @@ function createApp({ serveStatic = true } = {}) {
 
   app.post('/api/setup', async (req, res) => {
     if (await isSetupDone()) return bad(res, 'Setup already completed', 409);
+    // Online, nobody may make themselves Super Admin from the public site: accounts come from the data import.
+    // (To start fresh online on purpose, set ALLOW_ONLINE_SETUP=1 in Netlify's environment variables.)
+    const online = process.env.PORTAL_ON_NETLIFY === '1';
+    if (online && process.env.ALLOW_ONLINE_SETUP !== '1') {
+      return bad(res, 'This portal is waiting for its data to be imported. Please try again later.', 403);
+    }
     const { name, email, password } = req.body || {};
     if (!name || !email || !password) return bad(res, 'All fields are required');
     if (String(password).length < 8) return bad(res, 'Password must be at least 8 characters');
