@@ -343,3 +343,7 @@ button.ghost:hover, .btn.ghost:hover { border-color: var(--accent); color: var(-
 
 /* job title (designation) */
 .designation { color: var(--accent); font-weight: 600; }
+
+/* same-day rule */
+.banner.missed { background: var(--grey-soft); border: 1px solid var(--line); }
+.locked-note { background: var(--accent-soft); color: var(--ink); border-radius: 8px; padding: 10px 12px; margin: 4px 0 10px; font-size: .9rem; }

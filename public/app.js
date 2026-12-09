@@ -378,12 +378,12 @@ async function viewDashboard() {
   // my report banner (everyone except Super Admin). Today's missing report is shown in the red panel instead.
   let me = '';
   if (d.me) {
+    // same-day rule: only today's report can be added or edited
     me = d.me.submitted
-      ? `<div class="banner done"><div><b>✓ Your report for ${isToday ? 'today' : fmtDate(d.date)} is submitted.</b><div class="small muted">Thanks! You can still edit it.</div></div>
-          <div class="actions"><a class="btn ghost sm" href="#/report/${d.me.report_id}">View</a><a class="btn sm" href="#/my?date=${d.date}">Edit</a></div></div>`
+      ? `<div class="banner done"><div><b>✓ Your report for ${isToday ? 'today' : fmtDate(d.date)} is submitted.</b><div class="small muted">${isToday ? 'Thanks! You can still edit it until the end of today.' : 'Past reports are locked.'}</div></div>
+          <div class="actions"><a class="btn ghost sm" href="#/report/${d.me.report_id}">View</a>${isToday ? `<a class="btn sm" href="#/my">Edit</a>` : ''}</div></div>`
       : isToday ? ''
-      : `<div class="banner todo"><div><b>You didn't submit a report for ${fmtDate(d.date)}.</b><div class="small">You can still add it.</div></div>
-          <a class="btn light" href="#/my?date=${d.date}">Add that report →</a></div>`;
+      : `<div class="banner missed"><div><b>No report was submitted for ${fmtDate(d.date)}.</b><div class="small muted">Reports can only be submitted on the same day.</div></div></div>`;
   }
 
   // quick actions
@@ -674,7 +674,7 @@ async function viewReport(id) {
         <h1>${esc(r.user_name)} ${roleBadge(r.user_role)}</h1>
         <div class="muted">${r.user_designation ? `<b class="designation">${esc(r.user_designation)}</b> · ` : ''}${esc(r.company_name)} · ${esc(r.department_name)} · Daily report for ${fmtDate(r.report_date)}</div></div>
       <div class="actions">
-        ${mine ? `<a class="btn ghost sm" href="#/my?date=${r.report_date}">Edit my report</a>` : ''}
+        ${mine && r.report_date === S.today ? `<a class="btn ghost sm" href="#/my">Edit my report</a>` : ''}
         <a class="btn sm" href="/api/reports/${r.id}/pdf" download>Download PDF</a>
       </div>
     </div>
@@ -692,32 +692,44 @@ async function viewMy() {
   const [m] = await Promise.all([api('GET', `/api/my/report?date=${date}`), loadMentionable().catch(() => [])]);
   if (!m.department) return shell(`<h1>My daily report</h1><div class="empty">You're not in a department yet. Ask the Super Admin to add you to one.</div>`);
   const fields = m.report ? m.report.fields : m.department.fields;
+  const isToday = date === S.today; // same-day rule: only today's report can be added or edited
   const status = m.report
     ? `<span class="badge ok">Submitted</span> <span class="small muted">last saved ${fmtTime(m.report.updated_at)}</span>`
-    : `<span class="badge warn">Not submitted</span>`;
-  shell(`
-    <div class="page-head">
-      <div>${crumbs([{ label: m.department.company_name }, { label: m.department.name }, { label: 'My report' }])}
-        <h1>My daily report</h1><div>${status}</div></div>
-      <label class="f" style="margin:0"><span>Report date</span><input type="date" id="d" value="${date}" max="${S.today}"></label>
-    </div>
-    <div class="side-layout">
-      <form class="panel" id="rf">
+    : isToday ? `<span class="badge warn">Not submitted</span>` : `<span class="badge grey">No report</span>`;
+  const body = isToday
+    ? `<form class="panel" id="rf">
         <h2>${esc(m.department.name)} · ${fmtDate(date)}</h2>
         ${fields.length ? fields.map((f) => renderField(f, m.report ? m.report.data[f.id] : undefined)).join('')
           : `<div class="empty">Your department doesn't have a report form yet.</div>`}
         <div class="err" id="err"></div>
         ${fields.length ? `<div class="actions"><button>${m.report ? 'Update report' : 'Submit report'}</button>
           ${m.report ? `<a href="#/report/${m.report.id}">View submitted report</a>` : ''}</div>` : ''}
-      </form>
+        <p class="help" style="margin-top:12px">🔒 Reports can only be submitted and edited on the same day.</p>
+      </form>`
+    : `<div class="panel">
+        <h2>${esc(m.department.name)} · ${fmtDate(date)}</h2>
+        <div class="locked-note">🔒 Past reports are locked. Reports can only be submitted and edited on the same day.</div>
+        ${m.report ? m.report.fields.map((f) => showAnswer(f, m.report.data[f.id])).join('')
+          : '<div class="empty">No report was submitted for this day.</div>'}
+        <div class="actions" style="margin-top:12px"><a class="btn sm" href="#/my">Go to today's report →</a></div>
+      </div>`;
+  shell(`
+    <div class="page-head">
+      <div>${crumbs([{ label: m.department.company_name }, { label: m.department.name }, { label: 'My report' }])}
+        <h1>My daily report</h1><div>${status}</div></div>
+      <label class="f" style="margin:0"><span>${isToday ? 'Today' : 'Viewing date'}</span><input type="date" id="d" value="${date}" max="${S.today}"></label>
+    </div>
+    <div class="side-layout">
+      ${body}
       <div class="panel"><h3>My recent reports</h3>
         <div class="list">${(m.history || []).map((h) => `<a href="#/my?date=${h.report_date}" class="${h.report_date === date ? 'on' : ''}"><span>${fmtDate(h.report_date)}</span><span class="badge ok">✓</span></a>`).join('') || '<p class="muted small">Nothing yet — your first report will show up here.</p>'}</div>
       </div>
     </div>
   `);
   qs('#d').onchange = (e) => go(`#/my?date=${e.target.value}`);
-  attachMentions(qs('#rf'));
   const form = qs('#rf');
+  if (!form) return; // past date: read-only
+  attachMentions(form);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const btn = qs('button', form); btn.disabled = true;

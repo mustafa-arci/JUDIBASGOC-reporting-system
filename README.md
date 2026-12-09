@@ -4,7 +4,7 @@ Flow: **Companies → Company → Department → Report**
 
 - Multiple companies, each with multiple departments and employees.
 - Each department has its own report form, built in the browser (templates included).
-- Everyone except the Super Admin submits one daily report. Pending tasks must **@tag** the person they're pending on.
+- Everyone except the Super Admin submits one daily report, **on the same day only** (no back-dated or future reports; past reports are locked). Pending tasks must **@tag** the person they're pending on.
 - Dashboard with "Pending on you" red alerts, a Reports page with filters, PDF/CSV downloads, light & dark theme.
 
 ## Roles

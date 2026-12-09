@@ -587,7 +587,11 @@ function createApp({ serveStatic = true } = {}) {
     if (req.user.role === 'super_admin') return bad(res, "Super Admins don't submit daily reports");
     if (!req.user.department_id) return bad(res, 'You are not in a department yet. Ask the Super Admin.');
     if (!DATE_RE.test(String(date))) return bad(res, 'Invalid date');
-    if (date > localDate()) return bad(res, "You can't submit a report for a future date");
+    // same-day rule: reports can only be submitted or edited for today (no back-dated or post-dated reports)
+    if (date !== localDate()) {
+      return bad(res, date > localDate() ? "You can't submit a report for a future date. Reports are for today only."
+        : "Past reports can't be added or changed. Reports can only be submitted on the same day.", 403);
+    }
     const d = await getDept(req.user.department_id);
     const existing = await db.get('SELECT * FROM reports WHERE user_id = ? AND report_date = ?', [req.user.id, date]);
     const fields = existing ? JSON.parse(existing.fields_snapshot) : d.fields; // edits keep the original form
