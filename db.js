@@ -37,6 +37,7 @@ const PG_SCHEMA = `
     name TEXT NOT NULL,
     description TEXT DEFAULT '',
     fields TEXT NOT NULL DEFAULT '[]',
+    hidden_from_hr INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT ${PG_NOW}
   );
   CREATE UNIQUE INDEX IF NOT EXISTS departments_name_uq ON departments (company_id, lower(name));
@@ -93,6 +94,7 @@ const SQLITE_SCHEMA = `
     name TEXT NOT NULL COLLATE NOCASE,
     description TEXT DEFAULT '',
     fields TEXT NOT NULL DEFAULT '[]',
+    hidden_from_hr INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (company_id, name)
   );
@@ -177,6 +179,11 @@ function openSqlite() {
   // later additions to existing local databases (online, these come from netlify/database/migrations)
   const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!userCols.includes('designation')) db.exec("ALTER TABLE users ADD COLUMN designation TEXT NOT NULL DEFAULT ''");
+  const deptCols = db.prepare('PRAGMA table_info(departments)').all().map((c) => c.name);
+  if (!deptCols.includes('hidden_from_hr')) {
+    db.exec('ALTER TABLE departments ADD COLUMN hidden_from_hr INTEGER NOT NULL DEFAULT 0');
+    db.exec("UPDATE departments SET hidden_from_hr = 1 WHERE lower(name) LIKE '%financ%'"); // Finance starts hidden from HR
+  }
   db.exec('PRAGMA foreign_keys = ON;');
   return {
     dialect: 'sqlite',

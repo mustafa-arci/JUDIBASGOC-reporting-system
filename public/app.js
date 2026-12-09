@@ -781,7 +781,7 @@ async function viewAdminDepts() {
     </div>
     ${!companies.length ? `<div class="empty">Add a company first. <a href="#/admin/companies">Add company</a></div>` :
       depts.length ? `<div class="panel" style="padding:0"><table><thead><tr><th>Company</th><th>Department</th><th>Form</th><th>People</th><th></th></tr></thead><tbody>
-      ${depts.map((d) => `<tr><td>${esc(d.company_name)}</td><td><b>${esc(d.name)}</b><div class="small muted">${esc(d.description)}</div></td>
+      ${depts.map((d) => `<tr><td>${esc(d.company_name)}</td><td><b>${esc(d.name)}</b>${Number(d.hidden_from_hr) ? ' <span class="badge grey" title="HR cannot see this department">🔒 Hidden from HR</span>' : ''}<div class="small muted">${esc(d.description)}</div></td>
         <td>${d.fields.length} question${d.fields.length === 1 ? '' : 's'}</td><td>${d.members}</td>
         <td style="text-align:right;white-space:nowrap"><a class="btn ghost sm" href="#/admin/dept/${d.id}">Edit form</a>
           <a class="btn ghost sm" href="#/dept/${d.id}">Reports</a></td></tr>`).join('')}
@@ -1061,6 +1061,7 @@ async function viewDeptEditor(id) {
           <label class="f"><span>Company</span><select id="dc">${companies.map((c) => `<option value="${c.id}" ${c.id === d.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
           <label class="f"><span>Department name</span><input type="text" id="dn" value="${esc(d.name)}" placeholder="e.g. Sales"></label>
           <label class="f"><span>Description (optional)</span><input type="text" id="dd" value="${esc(d.description)}"></label>
+          <label class="check"><input type="checkbox" id="dh" ${(isNew ? /financ/i.test(d.name) : Number(d.hidden_from_hr)) ? 'checked' : ''}> <span><b>Hide from HR</b>: HR can't see this department's reports or people (on for Finance by default)</span></label>
         </div>
         <div class="panel">
           <div class="page-head" style="margin-bottom:12px"><h2 style="margin:0">Report form questions</h2>
@@ -1129,11 +1130,15 @@ async function viewDeptEditor(id) {
     const name = e.target.value; const t = TEMPLATES[name]; e.target.value = ''; if (!t) return;
     if (fields.length && !confirm('Replace the current questions with this template?')) return;
     fields = t.map((f) => ({ id: newId(), help: '', required: false, options: [], ...f }));
-    if (!qs('#dn').value) qs('#dn').value = name.split(' / ')[0];
+    if (!qs('#dn').value) { qs('#dn').value = name.split(' / ')[0]; qs('#dn').dispatchEvent(new Event('input')); }
     drawList();
   };
+  // new department: a Finance name switches "Hide from HR" on, until the admin changes the box themselves
+  let hideTouched = !isNew;
+  qs('#dh').addEventListener('change', () => { hideTouched = true; });
+  qs('#dn').addEventListener('input', () => { if (!hideTouched) qs('#dh').checked = /financ/i.test(qs('#dn').value); });
   qs('#save').onclick = async () => {
-    const body = { company_id: qs('#dc').value, name: qs('#dn').value, description: qs('#dd').value, fields };
+    const body = { company_id: qs('#dc').value, name: qs('#dn').value, description: qs('#dd').value, fields, hidden_from_hr: qs('#dh').checked };
     try {
       const saved = await api(isNew ? 'POST' : 'PUT', isNew ? '/api/departments' : `/api/departments/${id}`, body);
       toast(isNew ? 'Department created' : 'Saved');

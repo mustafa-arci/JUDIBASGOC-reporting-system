@@ -14,7 +14,7 @@ Flow: **Companies → Company → Department → Report**
 | **Super Admin** | Everything. Manages companies, departments, forms and users | No |
 | **Director / Asst. Director** | Every report in every company | Yes |
 | **C-D & Management** (CEO, Manager, Executives) | Every report in **their own company** | Yes |
-| **HR** (one department in Judibas GOC, serving every company) | Reports of **every company**, **except** Director, Asst. Director and C-D & Management reports. Can add and edit **Employees and Team Leads** in any company | Yes |
+| **HR** (one department in Judibas GOC, serving every company) | Reports of **every company**, **except** Director, Asst. Director and C-D & Management reports and departments marked **Hidden from HR** (every Finance department by default). Can add and edit **Employees and Team Leads** in any company (not in hidden departments). Directors and Asst. Directors don't appear in HR's @tag list | Yes |
 | **Team Lead** | Their own department's reports (not leadership reports) | Yes |
 | **Employee** | Only their own reports | Yes |
 

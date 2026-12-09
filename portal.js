@@ -92,7 +92,10 @@ const managesUsers = (u) => u.role === 'super_admin' || u.role === 'hr';
 function canViewCompany(u, companyId) {
   return allCompanies(u) || (['management', 'team_lead'].includes(u.role) && u.company_id === Number(companyId));
 }
+// Departments the Super Admin marked "hidden from HR" (Finance by default) are invisible to HR.
+const hiddenFromHr = (dept) => !!Number(dept && dept.hidden_from_hr);
 function canViewDept(u, dept) {
+  if (u.role === 'hr') return !hiddenFromHr(dept);
   if (allCompanies(u)) return true;
   if (u.role === 'management') return dept.company_id === u.company_id;
   if (u.role === 'team_lead') return dept.id === u.department_id;
@@ -105,7 +108,8 @@ function visClause(u, ua = 'u', da = 'd') {
   const own = `${ua}.id = ?`;
   const notLeadership = `${ua}.role NOT IN (${HIDDEN_FROM_STAFF.map((r) => `'${r}'`).join(',')})`;
   if (u.role === 'management') return { sql: `(${da}.company_id = ? OR ${own})`, args: [u.company_id, u.id] };
-  if (u.role === 'hr') return { sql: `(${notLeadership} OR ${own})`, args: [u.id] }; // every company, minus leadership
+  // every company, minus leadership and minus departments hidden from HR (Finance)
+  if (u.role === 'hr') return { sql: `((${notLeadership} AND ${da}.hidden_from_hr = 0) OR ${own})`, args: [u.id] };
   if (u.role === 'team_lead') return { sql: `((${da}.id = ? AND ${notLeadership}) OR ${own})`, args: [u.department_id, u.id] };
   return { sql: own, args: [u.id] };
 }
@@ -197,12 +201,14 @@ function answerText(v) { return (Array.isArray(v) ? v.join(', ') : String(v ?? '
 const mentionIds = (text) => [...String(text).matchAll(MENTION_TOKEN_RE)].map((m) => Number(m[2]));
 const plainMentions = (text) => String(text ?? '').replace(MENTION_TOKEN_RE, '@$1');
 
-// people this user may @mention: everyone active in their company, plus Directors / Asst. Directors / Super Admins.
-// Super Admin, Directors and Asst. Directors can mention anyone.
+// people this user may @mention: everyone active in their company, plus Directors / Asst. Directors / Super Admins / HR.
+// Super Admin, Directors and Asst. Directors can mention anyone. HR can mention anyone except Directors,
+// Asst. Directors and people in departments hidden from HR (Finance).
 async function mentionable(u) {
-  const all = await db.all(`SELECT u.id, u.name, u.role, u.designation, u.company_id, d.name AS department_name, c.name AS company_name
+  const all = await db.all(`SELECT u.id, u.name, u.role, u.designation, u.company_id, d.name AS department_name, d.hidden_from_hr, c.name AS company_name
     FROM users u LEFT JOIN departments d ON d.id = u.department_id LEFT JOIN companies c ON c.id = u.company_id
     WHERE u.active = 1 ORDER BY u.name`);
+  if (u.role === 'hr') return all.filter((p) => p.id === u.id || (!LEADERSHIP.includes(p.role) && !hiddenFromHr(p)));
   if (allCompanies(u)) return all;
   return all.filter((p) => p.company_id === u.company_id || ['super_admin', 'director', 'asst_director', 'hr'].includes(p.role));
 }
@@ -468,17 +474,19 @@ function createApp({ serveStatic = true } = {}) {
     if (!companyId || !(await db.get('SELECT 1 AS ok FROM companies WHERE id = ?', [companyId]))) return bad(res, 'Choose a company');
     let fields;
     try { fields = cleanFields(b.fields || []); } catch (e) { return bad(res, e.message); }
+    // hidden from HR: as chosen in the editor; if not given, Finance departments start hidden
+    const hideFromHr = (b.hidden_from_hr !== undefined ? !!b.hidden_from_hr : /financ/i.test(name)) ? 1 : 0;
     try {
       if (id) {
         const old = await db.get('SELECT company_id FROM departments WHERE id = ?', [id]);
         if (old.company_id !== companyId && await db.get('SELECT 1 AS ok FROM reports WHERE department_id = ? LIMIT 1', [id]))
           return bad(res, "This department already has reports, so it can't be moved to another company.");
-        await db.run('UPDATE departments SET company_id = ?, name = ?, description = ?, fields = ? WHERE id = ?',
-          [companyId, name, String(b.description || ''), JSON.stringify(fields), id]);
+        await db.run('UPDATE departments SET company_id = ?, name = ?, description = ?, fields = ?, hidden_from_hr = ? WHERE id = ?',
+          [companyId, name, String(b.description || ''), JSON.stringify(fields), hideFromHr, id]);
         await db.run('UPDATE users SET company_id = ? WHERE department_id = ?', [companyId, id]);
       } else {
-        id = (await db.get('INSERT INTO departments (company_id, name, description, fields, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id',
-          [companyId, name, String(b.description || ''), JSON.stringify(fields), nowUtc()])).id;
+        id = (await db.get('INSERT INTO departments (company_id, name, description, fields, hidden_from_hr, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+          [companyId, name, String(b.description || ''), JSON.stringify(fields), hideFromHr, nowUtc()])).id;
       }
     } catch (e) {
       if (isUniqueError(e)) return bad(res, 'This company already has a department with that name');
@@ -504,11 +512,15 @@ function createApp({ serveStatic = true } = {}) {
   // --- users: Super Admin manages everyone; HR manages Employees and Team Leads in any company ---
   const userAdmin = (req, res, next) => (req.user && managesUsers(req.user) ? next() : bad(res, 'Only the Super Admin or HR can manage team members', 403));
   const hrMayManage = (role) => HR_MANAGED_ROLES.includes(role);
+  const deptHiddenFromHr = async (deptId) => !!deptId && hiddenFromHr(await db.get('SELECT hidden_from_hr FROM departments WHERE id = ?', [Number(deptId)]));
   app.get('/api/users', userAdmin, async (req, res) => {
     const where = []; const args = [];
     if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
     // HR sees the people it manages plus fellow HR (read-only), not leadership or the Super Admin
-    if (req.user.role === 'hr') where.push(`u.role IN (${[...HR_MANAGED_ROLES, 'hr'].map((r) => `'${r}'`).join(',')})`);
+    if (req.user.role === 'hr') {
+      where.push(`u.role IN (${[...HR_MANAGED_ROLES, 'hr'].map((r) => `'${r}'`).join(',')})`);
+      where.push('(d.hidden_from_hr = 0 OR d.id IS NULL)'); // not Finance
+    }
     res.json((await db.all(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.name`, args))
       .map((u) => ({ ...publicUser(u), can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
   });
@@ -518,6 +530,7 @@ function createApp({ serveStatic = true } = {}) {
     if (String(b.password).length < 8) return bad(res, 'Password must be at least 8 characters');
     if (req.user.role === 'hr' && !hrMayManage(b.role)) return bad(res, 'HR can add Employees and Team Leads only', 403);
     let p; try { p = await placement(b); } catch (e) { return bad(res, e.message); }
+    if (req.user.role === 'hr' && await deptHiddenFromHr(p.department_id)) return bad(res, "HR can't add people to this department", 403);
     try {
       const r = await db.get('INSERT INTO users (name, email, password_hash, role, company_id, department_id, designation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
         [String(b.name).trim(), String(b.email).trim(), hashPassword(b.password), p.role, p.company_id, p.department_id, cleanDesignation(b.designation), nowUtc()]);
@@ -533,9 +546,11 @@ function createApp({ serveStatic = true } = {}) {
     if (!u) return bad(res, 'User not found', 404);
     if (req.user.role === 'hr') {
       if (!hrMayManage(u.role)) return bad(res, 'HR can edit Employees and Team Leads only', 403);
+      if (await deptHiddenFromHr(u.department_id)) return bad(res, 'User not found', 404);
       if (b.role !== undefined && !hrMayManage(b.role)) return bad(res, 'HR can give the Employee or Team Lead role only', 403);
     }
     let p; try { p = await placement(b, u); } catch (e) { return bad(res, e.message); }
+    if (req.user.role === 'hr' && await deptHiddenFromHr(p.department_id)) return bad(res, "HR can't move people to this department", 403);
     const active = b.active === undefined ? u.active : (b.active ? 1 : 0);
     if (u.role === 'super_admin' && (p.role !== 'super_admin' || !active)) {
       const n = (await db.get("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin' AND active = 1")).c;
