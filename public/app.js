@@ -184,6 +184,8 @@ const ICON_PATHS = {
   edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   cloud: '<path d="M7 18a5 5 0 1 1 .6-9.96A6 6 0 0 1 19 10a4 4 0 0 1-1 7.9"/><path d="M9 15l2 2 4-4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
   inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
 };
 const icon = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
@@ -236,7 +238,7 @@ function shell(content, opts = {}) {
     + `<button type="button" id="navMore" aria-label="More pages" aria-expanded="false">${icon('menu')}<span>More</span></button>`;
   const sub = S.user.company_name || (allCompanies() ? 'All companies' : '');
   document.body.classList.toggle('focus-mode', !!opts.focus);
-  document.body.classList.remove('nav-open');
+  document.body.classList.remove('nav-open', 'drawer-open');
   $app.innerHTML = `
   <header class="topbar">
     <img class="for-light" src="/logo.png" alt=""><img class="for-dark" src="/logo-white.png" alt="">
@@ -1220,135 +1222,204 @@ async function viewDeptEditor(id) {
   };
 }
 
-// ---------- Super Admin: users ----------
-const TF = { q: '', dept: '', role: '', status: '' }; // Team members search & filters (kept while you move around)
+// ---------- Team members (Super Admin & HR) ----------
+// Full-width list grouped by company, one toolbar for search + filters, and add / edit / bulk add in a side panel.
+const TF = { q: '', company: '', dept: '', role: '', status: '' }; // remembered while you move around
 async function viewUsers() {
-  const q = hashQuery(); const cid = q.get('company') || ''; const editId = q.get('edit'); const bulk = q.get('bulk') === '1';
-  const back = `#/admin/users${cid ? `?company=${cid}` : ''}`;
+  const q = hashQuery(); const editId = q.get('edit'); const bulk = q.get('bulk') === '1'; const adding = q.get('new') === '1';
+  if (q.get('company')) TF.company = q.get('company'); // old links: #/admin/users?company=3
+  const back = '#/admin/users';
   const [users, depts, { companies }] = await Promise.all([
-    api('GET', `/api/users${cid ? `?company_id=${cid}` : ''}`), api('GET', '/api/departments?purpose=team'), api('GET', '/api/companies'),
+    api('GET', '/api/users'), api('GET', '/api/departments?purpose=team'), api('GET', '/api/companies'),
   ]);
   const editing = editId ? users.find((x) => String(x.id) === editId && x.can_edit !== false) || null : null;
-  const u = editing || { name: '', email: '', role: 'employee', company_id: Number(cid) || (companies[0] && companies[0].id), department_id: null, active: true };
+  const drawer = bulk ? 'bulk' : editing ? 'edit' : adding ? 'new' : '';
+  const u = editing || { name: '', email: '', designation: '', role: 'employee', company_id: Number(TF.company) || (companies[0] && companies[0].id), department_id: null, active: true };
   // HR may only give these roles; Super Admin may give any
   const roleChoices = isSuper() ? Object.keys(ROLE_LABEL) : Object.keys(ROLE_LABEL).filter((r) => !['super_admin', 'observer'].includes(r));
   const deptOptions = (companyId, sel) => {
     const list = depts.filter((d) => d.company_id === Number(companyId));
-    return list.length ? list.map((d) => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join('') : '<option value="">— No departments in this company —</option>';
+    return list.length ? list.map((d) => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join('') : '<option value="">No departments in this company</option>';
   };
-  shell(`
-    <div class="page-head"><div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Team members' }])}<h1>Team members</h1>
-      <div class="muted">Create logins. What each person can see depends on their role.</div></div>
-      <div class="actions" style="margin:0">
-        ${bulk ? '' : `<a class="btn ghost" href="#/admin/users?${cid ? `company=${cid}&` : ''}bulk=1">${icon('team', 'sm')} Bulk add</a>`}
-        <select id="cfilter" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-      </div>
-    </div>
-    <div class="two">
-      <div class="panel" style="padding:0">
-        ${users.length ? `<div class="tm-filters">
-          <input type="search" id="tq" placeholder="Search name, email or designation…" value="${esc(TF.q)}">
-          <select id="tdept"><option value="">All departments</option>${[...new Set(users.filter((x) => x.department_name).map((x) => x.department_name))].sort().map((n) => `<option ${TF.dept === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
-          <select id="trole"><option value="">All roles</option>${[...new Set(users.map((x) => x.role))].map((r) => `<option value="${r}" ${TF.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select>
-          <select id="tstat"><option value="">Active & inactive</option><option value="active" ${TF.status === 'active' ? 'selected' : ''}>Active only</option><option value="disabled" ${TF.status === 'disabled' ? 'selected' : ''}>Inactive only</option></select>
-          <span class="small muted" id="tcount"></span>
+  if (TF.company && !companies.some((c) => String(c.id) === TF.company)) TF.company = '';
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+
+  const formHtml = `<form id="uf" class="drawer-form" novalidate>
+      <div class="drawer-head"><div><div class="eyebrow">${editing ? 'Edit team member' : 'New team member'}</div>
+        <h2>${editing ? esc(editing.name) : 'Add a team member'}</h2></div>
+        <a class="btn ghost icon" href="${back}" aria-label="Close">${icon('x')}</a></div>
+      <div class="drawer-body">
+        <div class="form-sec"><h3>Profile</h3>
+          <label class="f"><span>Full name <span class="req">*</span></span><input type="text" name="name" value="${esc(u.name)}" required autocomplete="off"></label>
+          <label class="f"><span>Designation</span><input type="text" name="designation" value="${esc(u.designation || '')}" maxlength="80" placeholder="e.g. Sales Executive, HR Manager, CEO">
+            <div class="help">Job title. Shown on their reports and in the @tag list.</div></label>
         </div>
-        <table><thead><tr><th>Name</th><th>Company / Department</th><th>Role</th><th></th></tr></thead><tbody id="tbody"></tbody></table>
-        <div class="empty" id="tnone" style="border:0" hidden>No team members match your search.</div>` : '<div class="empty" style="border:0">No team members here yet.</div>'}
-      </div>
-      ${bulk ? `<div class="panel" id="bulk">
-        <h2>Bulk add team members</h2>
-        <div class="muted small" style="margin-bottom:12px">Add people to any company, department and role in one go: every row of the file says where that person goes.</div>
-        <div class="bulk-step"><b>1. Download the template</b>
-          <div class="help" style="margin:4px 0 8px">Columns: <b>Full name, Email, Designation, Company, Department, Role, Password</b>. The Excel file has dropdowns with your current companies, their departments and the roles.</div>
-          <div class="actions" style="margin:0"><button type="button" class="ghost sm" id="btx">${icon('download', 'sm')} Excel template</button><button type="button" class="ghost sm" id="btc">${icon('download', 'sm')} CSV template</button></div>
+        <div class="form-sec"><h3>Login</h3>
+          <label class="f"><span>Email <span class="req">*</span></span><input type="email" name="email" value="${esc(u.email)}" required autocomplete="off"></label>
+          <label class="f"><span>${editing ? 'New password' : 'Password'}${editing ? '' : ' <span class="req">*</span>'}</span>
+            <div class="input-row"><input type="text" name="password" id="upw" ${editing ? 'placeholder="Unchanged"' : 'required'} minlength="8" autocomplete="new-password" spellcheck="false">
+              <button type="button" class="ghost" id="gen">${icon('key', 'sm')} Generate</button></div>
+            <div class="help">At least 8 characters. Share it privately; they can change it after logging in.</div></label>
         </div>
-        <div class="bulk-step"><b>2. Upload your filled file</b>
-          <label class="f" style="margin-top:8px"><input type="file" id="bf" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain">
+        <div class="form-sec"><h3>Role &amp; access</h3>
+          <label class="f"><span>Role</span><select name="role" id="ur">${roleChoices.map((r) => opt(r, ROLE_LABEL[r], u.role)).join('')}</select></label>
+          <div class="role-help" id="rh"></div>
+          <div id="place">
+            <label class="f"><span>Company</span><select id="uc">${companies.map((c) => opt(c.id, c.name, u.company_id)).join('')}</select></label>
+            <label class="f"><span>Department</span><select name="department_id" id="ud">${deptOptions(u.company_id || (companies[0] && companies[0].id), u.department_id)}</select>
+              <div class="help">They fill in this department's daily report form.</div></label>
+          </div>
+        </div>
+        ${editing && editing.id !== S.user.id ? `<div class="form-sec"><h3>Status</h3>
+          <label class="switch"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}><span class="track"><span class="knob"></span></span>
+            <span><b>Account active</b><span class="small muted" style="display:block">Inactive people can't log in or submit reports. Their past reports stay.</span></span></label></div>` : ''}
+        <div class="err" id="err" role="alert"></div>
+      </div>
+      <div class="drawer-foot"><a class="btn ghost" href="${back}">Cancel</a><button id="usave">${icon('check', 'sm')} ${editing ? 'Save changes' : 'Add member'}</button></div>
+    </form>`;
+
+  const bulkHtml = `<div class="drawer-form" id="bulk">
+      <div class="drawer-head"><div><div class="eyebrow">Many at once</div><h2>Bulk add team members</h2></div>
+        <a class="btn ghost icon" href="${back}" aria-label="Close">${icon('x')}</a></div>
+      <div class="drawer-body">
+        <p class="muted small" style="margin-top:0">Every row of the file says which company, department and role that person goes to.</p>
+        <div class="bulk-step"><div class="bulk-n">1</div><div><b>Download the template</b>
+          <div class="help" style="margin:4px 0 10px">Columns: Full name, Email, Designation, Company, Department, Role, Password. The Excel file has dropdowns with your companies, their departments and the roles.</div>
+          <div class="actions"><button type="button" class="ghost sm" id="btx">${icon('download', 'sm')} Excel template</button><button type="button" class="ghost sm" id="btc">${icon('download', 'sm')} CSV template</button></div></div>
+        </div>
+        <div class="bulk-step"><div class="bulk-n">2</div><div style="min-width:0;flex:1"><b>Upload your filled file</b>
+          <label class="f" style="margin:8px 0 0"><span class="sr-only">File</span><input type="file" id="bf" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain">
             <div class="help" id="bfinfo">Excel (.xlsx) or CSV.</div></label>
-          <details id="bpaste"><summary class="small">Or paste rows instead</summary>
-            <textarea id="bt" rows="8" style="margin-top:8px" placeholder="Ali Raza, ali@company.com, Upwork Bidder&#10;Sara Khan, sara@company.com, BD Lead, Business Development, MyPass2026, Team Lead"></textarea>
-            <div class="help">One person per row, in this order: Full name, Email, Designation, Company, Department, Role, Password. You can paste straight from Excel or Google Sheets.</div>
-          </details>
+          <details id="bpaste" style="margin-top:8px"><summary class="small">Or paste rows instead</summary>
+            <textarea id="bt" rows="7" style="margin-top:8px" placeholder="Ali Raza, ali@company.com, Upwork Bidder, Corzella, Business Development, Employee"></textarea>
+            <div class="help">One person per row: Full name, Email, Designation, Company, Department, Role, Password.</div>
+          </details></div>
         </div>
         <div class="err" id="berr"></div>
-        <div class="actions"><button type="button" id="bgo">Add everyone</button><a href="${back}">Cancel</a></div>
         <div id="bres"></div>
-      </div>` : `<form class="panel" id="uf">
-        <h2>${editing ? `Edit ${esc(editing.name)}` : 'Add team member'}</h2>
-        <label class="f"><span>Full name</span><input type="text" name="name" value="${esc(u.name)}" required></label>
-        <label class="f"><span>Designation</span><input type="text" name="designation" value="${esc(u.designation || '')}" maxlength="80" placeholder="e.g. Sales Executive, HR Manager, CEO"><div class="help">Their job title. Shown on their reports and in the @tag list.</div></label>
-        <label class="f"><span>Email (login)</span><input type="email" name="email" value="${esc(u.email)}" required></label>
-        <label class="f"><span>${editing ? 'New password (leave empty to keep)' : 'Password'}</span><input type="text" name="password" ${editing ? '' : 'required'} minlength="8" autocomplete="new-password"><div class="help">At least 8 characters. Share it privately; they can change it after logging in.</div></label>
-        <label class="f"><span>Role</span><select name="role" id="ur">
-          ${roleChoices.map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}
-        </select><div class="help" id="rh"></div></label>
-        <div id="place">
-          <label class="f"><span>Company</span><select id="uc">${companies.map((c) => `<option value="${c.id}" ${c.id === u.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-          <label class="f"><span>Department</span><select name="department_id" id="ud">${deptOptions(u.company_id || (companies[0] && companies[0].id), u.department_id)}</select>
-            <div class="help">They fill in this department's daily report form.</div></label>
-        </div>
-        ${editing ? `<label class="check" style="margin-bottom:14px"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> <span>Account active (can log in)</span></label>` : ''}
-        <div class="err" id="err"></div>
-        <div class="actions"><button>${editing ? 'Save' : 'Add member'}</button>${editing ? `<a href="${back}">Cancel</a>` : ''}</div>
-      </form>`}
+      </div>
+      <div class="drawer-foot"><a class="btn ghost" href="${back}">Cancel</a><button type="button" id="bgo">${icon('team', 'sm')} Add everyone</button></div>
+    </div>`;
+
+  const companyName = (id) => (companies.find((c) => String(c.id) === String(id)) || {}).name || '';
+  shell(`
+    <div class="page-head">
+      <div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Team members' }])}<h1>Team members</h1>
+        <div class="sub" id="tsum"></div></div>
+      <div class="actions">
+        <a class="btn ghost" href="#/admin/users?bulk=1">${icon('team', 'sm')} Bulk add</a>
+        <a class="btn" href="#/admin/users?new=1">${icon('plus', 'sm')} Add member</a>
+      </div>
     </div>
+    <div class="seg" role="tablist" aria-label="Show">
+      ${[['', 'All'], ['active', 'Active'], ['disabled', 'Inactive'], ['online', 'Online now']].map(([v, l]) => `<button type="button" role="tab" data-st="${v}" class="${TF.status === v ? 'on' : ''}">${l} <span class="n" data-n="${v}"></span></button>`).join('')}
+    </div>
+    <div class="panel toolbar">
+      <div class="search-row"><label class="search"><span class="sr-only">Search</span>${icon('search', 'sm')}<input type="search" id="tq" placeholder="Search name, email, job title…" value="${esc(TF.q)}"></label>
+        <button type="button" class="ghost filt-btn" id="tfilt" aria-expanded="false">${icon('forms', 'sm')} Filters <span class="n" id="tfn"></span></button></div>
+      <select id="tco" aria-label="Company">${opt('', 'All companies', TF.company)}${companies.map((c) => opt(c.id, c.name, TF.company)).join('')}</select>
+      <select id="tdept" aria-label="Department"></select>
+      <select id="trole" aria-label="Role">${opt('', 'All roles', TF.role)}${[...new Set(users.map((x) => x.role))].map((r) => opt(r, ROLE_LABEL[r], TF.role)).join('')}</select>
+      <button type="button" class="ghost sm" id="tclear" hidden>${icon('x', 'sm')} Clear</button>
+    </div>
+    <div class="panel members" style="padding:0">
+      <div class="mrow mhead" aria-hidden="true"><span>Member</span><span>Department</span><span>Role</span><span>Last active</span><span>Status</span><span></span></div>
+      <div id="mlist"></div>
+      <div class="empty" id="tnone" style="border:0" hidden>No team members match these filters.</div>
+    </div>
+    ${drawer ? `<div class="drawer-backdrop" id="dback"></div><aside class="drawer ${drawer === 'bulk' ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${drawer === 'bulk' ? 'Bulk add team members' : editing ? `Edit ${esc(editing.name)}` : 'Add a team member'}">${drawer === 'bulk' ? bulkHtml : formHtml}</aside>` : ''}
   `);
-  const row = (x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Inactive</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div><div class="small muted"><a href="#/admin/logins?user=${x.id}" class="presence-link">${presenceLine(x)}</a></div></td>
-    <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
-    <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ` <span class="badge grey" title="Only you can see this person">${icon('lock', 'sm')} Hidden</span>` : ''}</td>
-    <td class="row-actions">${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>${
-      x.id === S.user.id ? '' : `<button type="button" class="ghost sm" data-toggle="${x.id}">${x.active ? 'Deactivate' : 'Activate'}</button>`}`}</td></tr>`;
-  const renderRows = () => {
-    if (!qs('#tbody')) return;
+
+  // ----- list -----
+  const isOn = (x) => isOnlineNow(x);
+  const match = (x, status = TF.status) => {
     const words = TF.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = users.filter((x) => {
-      const hay = `${x.name} ${x.email} ${x.designation || ''} ${x.company_name || ''} ${x.department_name || ''}`.toLowerCase();
-      return words.every((w) => hay.includes(w))
-        && (!TF.dept || x.department_name === TF.dept)
-        && (!TF.role || x.role === TF.role)
-        && (!TF.status || (TF.status === 'active' ? x.active : !x.active));
-    });
-    qs('#tbody').innerHTML = shown.map(row).join('');
-    qs('#tnone').hidden = shown.length > 0;
-    qs('#tcount').textContent = shown.length === users.length ? `${users.length} people` : `${shown.length} of ${users.length}`;
+    const hay = `${x.name} ${x.email} ${x.designation || ''} ${x.company_name || ''} ${x.department_name || ''}`.toLowerCase();
+    return words.every((w) => hay.includes(w))
+      && (!TF.company || String(x.company_id) === TF.company)
+      && (!TF.dept || x.department_name === TF.dept)
+      && (!TF.role || x.role === TF.role)
+      && (!status || (status === 'active' ? x.active : status === 'disabled' ? !x.active : x.active && isOn(x)));
   };
-  if (qs('#tbody')) {
-    // a remembered department/role that isn't in this list would hide everyone
-    for (const [k, id] of [['dept', '#tdept'], ['role', '#trole']]) if (TF[k] && qs(id).value !== TF[k]) TF[k] = '';
-    qs('#tq').oninput = (e) => { TF.q = e.target.value; renderRows(); };
-    for (const [k, id] of [['dept', '#tdept'], ['role', '#trole'], ['status', '#tstat']]) qs(id).onchange = (e) => { TF[k] = e.target.value; renderRows(); };
-  }
-  renderRows();
+  const roleTone = (r) => (['director', 'asst_director', 'management'].includes(r) ? '' : r === 'super_admin' || r === 'observer' ? 'dark' : r === 'hr' || r === 'team_lead' ? 'teal' : 'grey');
+  const row = (x) => `<div class="mrow ${x.active ? '' : 'off'}">
+      <div class="m-person">${avatar(x.name)}<div class="m-id"><div class="m-name">${esc(x.name)}${x.id === S.user.id ? ' <span class="badge grey">You</span>' : ''}${x.role === 'observer' ? ` <span class="badge grey" title="Only you can see this person">${icon('lock', 'sm')} Hidden</span>` : ''}</div>
+        ${x.designation ? `<div class="m-title">${esc(x.designation)}</div>` : ''}<div class="m-mail">${esc(x.email)}</div></div></div>
+      <div class="m-place">${x.company_name ? `<b>${esc(x.department_name || '')}</b><span>${esc(x.company_name)}</span>` : '<span class="muted">No department</span>'}</div>
+      <div class="m-role"><span class="badge role ${roleTone(x.role)}">${ROLE_LABEL[x.role]}</span></div>
+      <div class="m-seen"><a href="#/admin/logins?user=${x.id}" class="presence-link">${presenceLine(x)}</a></div>
+      <div class="m-status">${x.active ? '<span class="badge ok"><span class="dot"></span>Active</span>' : '<span class="badge grey"><span class="dot"></span>Inactive</span>'}</div>
+      <div class="m-actions">${x.can_edit === false ? '<span class="small muted">View only</span>' : `<a class="btn ghost sm" href="#/admin/users?edit=${x.id}">${icon('edit', 'sm')} Edit</a>${
+        x.id === S.user.id ? '' : `<button type="button" class="ghost sm ${x.active ? 'danger' : ''}" data-toggle="${x.id}">${x.active ? 'Deactivate' : 'Activate'}</button>`}`}</div>
+    </div>`;
+  const deptSelect = () => {
+    const names = [...new Set(users.filter((x) => x.department_name && (!TF.company || String(x.company_id) === TF.company)).map((x) => x.department_name))].sort();
+    if (TF.dept && !names.includes(TF.dept)) TF.dept = '';
+    qs('#tdept').innerHTML = opt('', 'All departments', TF.dept) + names.map((n) => opt(n, n, TF.dept)).join('');
+  };
+  const render = () => {
+    const shown = users.filter((x) => match(x)).sort((a, b) => (!a.company_name - !b.company_name) || (a.company_name || '').localeCompare(b.company_name || '') || a.name.localeCompare(b.name));
+    // group by company (people without one, like the Super Admin, go last)
+    const groups = new Map();
+    for (const x of shown) { const k = x.company_name || 'No company'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+    qs('#mlist').innerHTML = [...groups].map(([k, list]) => `<div class="mgroup"><span>${esc(k)}</span><span class="small muted">${list.length} ${list.length === 1 ? 'person' : 'people'}</span></div>${list.map(row).join('')}`).join('');
+    qs('#tnone').hidden = shown.length > 0;
+    const base = users.filter((x) => match(x, ''));
+    qsa('[data-n]').forEach((el) => { const v = el.dataset.n; el.textContent = base.filter((x) => !v || match(x, v)).length; });
+    const online = users.filter((x) => x.active && isOn(x)).length;
+    qs('#tsum').innerHTML = `${users.length} people · ${users.filter((x) => x.active).length} active${online ? ` · <span class="online-txt"><span class="online-dot"></span>${online} online now</span>` : ''}`;
+    qs('#tclear').hidden = !(TF.q || TF.company || TF.dept || TF.role || TF.status);
+    const nf = [TF.company, TF.dept, TF.role].filter(Boolean).length; qs('#tfn').textContent = nf || '';
+  };
+  deptSelect(); render();
+  qs('#tq').oninput = (e) => { TF.q = e.target.value; render(); };
+  qs('#tfilt').onclick = () => { const t = qs('.toolbar'); t.classList.toggle('open'); qs('#tfilt').setAttribute('aria-expanded', String(t.classList.contains('open'))); };
+  qs('#tco').onchange = (e) => { TF.company = e.target.value; deptSelect(); render(); };
+  qs('#tdept').onchange = (e) => { TF.dept = e.target.value; render(); };
+  qs('#trole').onchange = (e) => { TF.role = e.target.value; render(); };
+  qsa('.seg [data-st]').forEach((b) => (b.onclick = () => { TF.status = b.dataset.st; qsa('.seg [data-st]').forEach((x) => x.classList.toggle('on', x === b)); render(); }));
+  qs('#tclear').onclick = () => { Object.assign(TF, { q: '', company: '', dept: '', role: '', status: '' }); router(); };
   // one-click Activate / Deactivate
-  if (qs('#tbody')) qs('#tbody').onclick = async (e) => {
+  qs('#mlist').onclick = async (e) => {
     const b = e.target.closest('[data-toggle]'); if (!b) return;
     const x = users.find((p) => String(p.id) === b.dataset.toggle); if (!x) return;
     if (x.active && !confirm(`Deactivate ${x.name}?\n\nThey won't be able to log in or submit reports until you activate them again. Their past reports stay.`)) return;
     b.disabled = true;
     try {
       const nu = await api('PUT', `/api/users/${x.id}`, { active: !x.active });
-      x.active = nu.active; toast(`${x.name} is now ${x.active ? 'active' : 'inactive'}`); renderRows();
-    } catch (er) { b.disabled = false; toast(er.message); }
+      x.active = nu.active; toast(`${x.name} is now ${x.active ? 'active' : 'inactive'}`); render();
+    } catch (er) { b.disabled = false; toast(er.message, true); }
   };
-  qs('#cfilter').onchange = (e) => go(`#/admin/users${e.target.value ? `?company=${e.target.value}` : ''}${bulk ? `${e.target.value ? '&' : '?'}bulk=1` : ''}`);
-  if (bulk) return wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles: roleChoices.filter((r) => !['super_admin', 'observer'].includes(r)) });
+
+  // ----- side panel -----
+  if (!drawer) return;
+  document.body.classList.add('drawer-open');
+  const close = () => go(back);
+  qs('#dback').onclick = close;
+  const onKey = (e) => { if (e.key === 'Escape' && qs('.drawer')) { document.removeEventListener('keydown', onKey); close(); } };
+  document.addEventListener('keydown', onKey);
+  if (drawer === 'bulk') return wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles: roleChoices.filter((r) => !['super_admin', 'observer'].includes(r)) });
   const syncRole = () => {
     const r = qs('#ur').value;
-    qs('#rh').textContent = ROLE_HELP[r];
+    qs('#rh').innerHTML = `${icon('info', 'sm')}<span>${esc(ROLE_HELP[r] || '')}</span>`;
     qs('#place').hidden = ['super_admin', 'observer'].includes(r);
   };
   syncRole();
   qs('#ur').onchange = syncRole;
   qs('#uc').onchange = (e) => (qs('#ud').innerHTML = deptOptions(e.target.value, null));
+  qs('#gen').onclick = () => { qs('#upw').value = randomPassword(); qs('#upw').focus(); qs('#upw').select(); };
+  setTimeout(() => { const f = qs('#uf [name=name]'); if (f && !editing) f.focus(); }, 50);
   qs('#uf').onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target); const body = Object.fromEntries(fd);
-    if (editing) { body.active = fd.has('active'); if (!body.password) delete body.password; }
+    if (!String(body.name || '').trim() || !String(body.email || '').trim()) { qs('#err').textContent = 'Full name and email are required.'; return; }
+    if (!editing && String(body.password || '').length < 8) { qs('#err').textContent = 'Password must be at least 8 characters (or use Generate).'; return; }
+    if (editing) { if (editing.id !== S.user.id) body.active = fd.has('active'); if (!body.password) delete body.password; }
+    const btn = qs('#usave'); btn.disabled = true;
     try {
       await api(editing ? 'PUT' : 'POST', editing ? `/api/users/${editing.id}` : '/api/users', body);
-      toast(editing ? 'Saved' : 'Team member added'); go(back);
-    } catch (er) { qs('#err').textContent = er.message; }
+      toast(editing ? 'Saved' : `${body.name} added`); close();
+    } catch (er) { qs('#err').textContent = er.message; btn.disabled = false; }
   };
 }
 
