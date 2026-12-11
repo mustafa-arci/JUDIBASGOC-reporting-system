@@ -188,9 +188,9 @@ function cleanFields(fields) {
     seen.add(id);
     const out = { id, label, type: f.type, required: !!f.required, help: String(f.help || '').trim() };
     if ((f.type === 'text' || f.type === 'textarea') && f.mention) out.mention = true; // every line must @mention who it's pending on
-    if (f.type === 'number' && f.details) { // "Calls made: 3" -> 3 detail lines, one per call
-      out.details = true;
-      const dl = String(f.detailsLabel || '').trim().slice(0, 80); if (dl) out.detailsLabel = dl;
+    if (f.type === 'number') { // "Calls made: 3" -> 3 detail lines, one per call. On unless switched off.
+      out.details = f.details !== false;
+      const dl = String(f.detailsLabel || '').trim().slice(0, 80); if (dl && out.details) out.detailsLabel = dl;
     }
     if (f.type === 'select' || f.type === 'checkboxes') {
       out.options = (Array.isArray(f.options) ? f.options : String(f.options || '').split('\n')).map((o) => String(o).trim()).filter(Boolean);
@@ -409,6 +409,40 @@ const ONE_TIME_STEPS = [
       if (r.changes) added.push(c.name);
     }
     console.log(`[one-time] C-D & Managemental department added to: ${added.join(', ') || 'no company'}`);
+  }],
+  // hr_numbers_v1: HR forms still using the old text questions ("CVs screened / shortlisted", "Calls / interviews
+  // conducted", "Offers sent / onboarding completed") get the HR template's number questions, each with detail lines.
+  ['hr_numbers_v1', async () => {
+    const { TEMPLATES } = require('./public/templates.js');
+    const OLD = ['CVs screened / shortlisted', 'Calls / interviews conducted', 'Offers sent / onboarding completed'];
+    const NEW = cleanFields(TEMPLATES['HR End-of-Day (EOD)'].filter((f) => f.type === 'number'));
+    const depts = await db.all('SELECT id, name, fields FROM departments');
+    const changed = [];
+    for (const d of depts) {
+      const fields = JSON.parse(d.fields || '[]');
+      const at = fields.findIndex((f) => OLD.includes(f.label));
+      if (at < 0) continue;
+      const rest = fields.filter((f) => !OLD.includes(f.label));
+      const firstOld = fields.slice(0, at).filter((f) => !OLD.includes(f.label)).length;
+      const ids = new Set(rest.map((f) => f.id));
+      const add = NEW.map((f) => ({ ...f, id: ids.has(f.id) ? f.id + '_n' : f.id }));
+      rest.splice(firstOld, 0, ...add);
+      await db.run('UPDATE departments SET fields = ? WHERE id = ?', [JSON.stringify(rest), d.id]);
+      changed.push(d.name);
+    }
+    console.log(`[one-time] HR recruitment questions switched to numbers with details: ${changed.join(', ') || 'none found'}`);
+  }],
+  // number_details_all_v1: every number question in every department asks for details (the owner's choice;
+  // departments can switch it off again in the form editor)
+  ['number_details_all_v1', async () => {
+    const depts = await db.all('SELECT id, name, fields FROM departments');
+    const changed = [];
+    for (const d of depts) {
+      const fields = JSON.parse(d.fields || '[]'); let n = 0;
+      for (const f of fields) if (f.type === 'number' && !f.details) { f.details = true; n++; }
+      if (n) { await db.run('UPDATE departments SET fields = ? WHERE id = ?', [JSON.stringify(fields), d.id]); changed.push(`${d.name} (${n})`); }
+    }
+    console.log(`[one-time] details on every number question: ${changed.join(', ') || 'nothing to change'}`);
   }],
   // number_details_v1: countable number questions in existing department forms ask for one detail line per item
   ['number_details_v1', async () => {
@@ -790,6 +824,25 @@ function createApp({ serveStatic = true } = {}) {
       if (isUniqueError(e)) return bad(res, 'A user with this email already exists');
       throw e;
     }
+  });
+  // delete a member for good (Super Admin only): their reports, done-notes, logins and sessions go too.
+  // ?dry=1 only counts what would be deleted, for the confirmation message.
+  app.delete('/api/users/:id', superOnly, async (req, res) => {
+    const u = await db.get('SELECT id, name, email, role FROM users WHERE id = ?', [Number(req.params.id)]);
+    if (!u) return bad(res, 'User not found', 404);
+    if (u.id === req.user.id) return bad(res, "You can't delete your own account");
+    if (u.role === 'super_admin') {
+      const n = (await db.get("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin' AND active = 1 AND id <> ?", [u.id])).c;
+      if (!Number(n)) return bad(res, 'You need at least one active Super Admin');
+    }
+    const reports = Number((await db.get('SELECT COUNT(*) AS c FROM reports WHERE user_id = ?', [u.id])).c);
+    if (req.query.dry) return res.json({ ok: true, reports });
+    await db.run('DELETE FROM pending_done WHERE user_id = ? OR report_id IN (SELECT id FROM reports WHERE user_id = ?)', [u.id, u.id]);
+    await db.run('DELETE FROM reports WHERE user_id = ?', [u.id]);
+    for (const t of ['sessions', 'login_events', 'user_presence']) await db.run(`DELETE FROM ${t} WHERE user_id = ?`, [u.id]);
+    await db.run('DELETE FROM users WHERE id = ?', [u.id]);
+    console.log(`[user deleted] by ${req.user.email}: #${u.id} ${u.name} <${u.email}> with ${reports} report(s)`);
+    res.json({ ok: true, reports });
   });
   app.put('/api/users/:id', userAdmin, async (req, res) => {
     const b = req.body || {};

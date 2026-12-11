@@ -1191,8 +1191,10 @@ async function viewDeptEditor(id) {
         <div class="panel">
           <div class="page-head" style="margin-bottom:12px"><h2 style="margin:0">Report form questions</h2>
             <select id="tpl" style="width:auto"><option value="">Start from a template…</option>${Object.keys(TEMPLATES).map((k) => `<option>${k}</option>`).join('')}</select></div>
+          <label class="switch details-all" id="dallWrap"><input type="checkbox" id="dall"><span class="track"><span class="knob"></span></span>
+            <span><b>Ask for details of each number</b><span class="small muted" style="display:block" id="dallSub"></span></span></label>
           <div id="flist"></div>
-          <button class="ghost" id="add" type="button">+ Add question</button>
+          <button class="ghost" id="add" type="button">${icon('plus', 'sm')} Add question</button>
         </div>
         <div class="err" id="err"></div>
         <div class="actions"><button id="save">${isNew ? 'Create department' : 'Save changes'}</button><a href="#/admin/departments">Cancel</a></div>
@@ -1227,8 +1229,13 @@ async function viewDeptEditor(id) {
         </div>
       </div>`).join('') : '<div class="empty" style="margin-bottom:12px">No questions yet. Add one or pick a template.</div>';
     preview();
+    const nums = fields.filter((f) => f.type === 'number'); const on = nums.filter((f) => f.details).length;
+    qs('#dallWrap').hidden = !nums.length;
+    qs('#dall').checked = nums.length > 0 && on === nums.length; qs('#dall').indeterminate = on > 0 && on < nums.length;
+    qs('#dallSub').textContent = `Typing "5" shows 5 lines to describe each one. On for ${on} of ${nums.length} number question${nums.length === 1 ? '' : 's'} in this form.`;
   };
   drawList();
+  qs('#dall').onchange = (e) => { fields.forEach((f) => { if (f.type === 'number') f.details = e.target.checked; }); drawList(); };
 
   const list = qs('#flist');
   list.addEventListener('input', (e) => {
@@ -1242,7 +1249,7 @@ async function viewDeptEditor(id) {
     preview();
   });
   list.addEventListener('change', (e) => {
-    if (e.target.dataset.k === 'type') { fields[e.target.closest('.fcard').dataset.i].type = e.target.value; drawList(); }
+    if (e.target.dataset.k === 'type') { const f = fields[e.target.closest('.fcard').dataset.i]; f.type = e.target.value; if (f.type === 'number' && f.details === undefined) f.details = true; drawList(); }
   });
   list.addEventListener('click', (e) => {
     const a = e.target.dataset.a; if (!a) return;
@@ -1330,6 +1337,9 @@ async function viewUsers() {
         ${editing && editing.id !== S.user.id ? `<div class="form-sec"><h3>Status</h3>
           <label class="switch"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}><span class="track"><span class="knob"></span></span>
             <span><b>Account active</b><span class="small muted" style="display:block">Inactive people can't log in or submit reports. Their past reports stay.</span></span></label></div>` : ''}
+        ${editing && isSuper() && editing.id !== S.user.id ? `<div class="form-sec danger-zone"><h3>Delete member</h3>
+          <p class="small muted" style="margin:0 0 10px">Removes ${esc(editing.name)} and all of their reports for good. To keep their history, switch the account off above instead.</p>
+          <button type="button" class="danger" id="udel">${icon('trash', 'sm')} Delete ${esc(editing.name)}</button></div>` : ''}
         <div class="err" id="err" role="alert"></div>
       </div>
       <div class="drawer-foot"><a class="btn ghost" href="${back}">Cancel</a><button id="usave">${icon('check', 'sm')} ${editing ? 'Save changes' : 'Add member'}</button></div>
@@ -1464,6 +1474,21 @@ async function viewUsers() {
   syncRole();
   qs('#ur').onchange = syncRole;
   qs('#uc').onchange = (e) => (qs('#ud').innerHTML = deptOptions(e.target.value, null));
+  const del = qs('#udel');
+  if (del) del.onclick = async () => {
+    del.disabled = true;
+    try {
+      const { reports } = await api('DELETE', `/api/users/${editing.id}?dry=1`);
+      const ok = confirm(`Delete ${editing.name} permanently?
+
+${reports ? `This also deletes their ${reports} report${reports === 1 ? '' : 's'}.` : 'They have no reports.'} This can't be undone.
+
+To keep their reports, cancel and switch the account off instead.`);
+      if (!ok) { del.disabled = false; return; }
+      await api('DELETE', `/api/users/${editing.id}`);
+      toast(`${editing.name} deleted`); close();
+    } catch (er) { qs('#err').textContent = er.message; del.disabled = false; }
+  };
   qs('#gen').onclick = () => { qs('#upw').value = randomPassword(); qs('#upw').focus(); qs('#upw').select(); };
   setTimeout(() => { const f = qs('#uf [name=name]'); if (f && !editing) f.focus(); }, 50);
   qs('#uf').onsubmit = async (e) => {

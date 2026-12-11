@@ -8,7 +8,7 @@ const ROLE_LABEL = {
   super_admin: 'Super Admin', director: 'Director', asst_director: 'Asst. Director',
   management: 'C-D & Management', hr: 'HR', team_lead: 'Team Lead', employee: 'Employee',
 };
-const MARGIN = 50;
+const MARGIN = 34; // compact layout
 
 // The built-in PDF font covers Western characters only; swap the few common
 // extras and replace anything else so the PDF never shows garbage.
@@ -35,75 +35,117 @@ function answerText(f, v) {
 }
 
 const width = (doc) => doc.page.width - MARGIN * 2;
-const bottomLimit = (doc) => doc.page.height - MARGIN - 20;
-function ensureSpace(doc, needed) { if (doc.y + needed > bottomLimit(doc)) doc.addPage(); }
+const bottomLimit = (doc) => doc.page.height - MARGIN - 14;
+function ensureSpace(doc, needed) { if (doc.y + needed > bottomLimit(doc)) { doc.addPage(); doc.y = MARGIN; } }
 
 function brandBand(doc) {
   const g = doc.linearGradient(0, 0, doc.page.width, 0);
   g.stop(0, VIOLET).stop(1, ORCHID);
-  doc.save().rect(0, 0, doc.page.width, 6).fill(g).restore();
+  doc.save().rect(0, 0, doc.page.width, 4).fill(g).restore();
 }
+// slim page header: small logo, title, subtitle on one side
 function pageHeader(doc, title, subtitle) {
   brandBand(doc);
-  doc.image(LOGO, MARGIN, 24, { height: 58 });
-  doc.font('Helvetica-Bold').fontSize(18).fillColor(NAVY).text(clean(title), MARGIN + 70, 32, { width: width(doc) - 70 });
-  if (subtitle) doc.font('Helvetica').fontSize(10).fillColor(MUTED).text(clean(subtitle), MARGIN + 70, doc.y + 2, { width: width(doc) - 70 });
-  doc.y = Math.max(doc.y, 92) + 8;
-  doc.x = MARGIN;
+  doc.image(LOGO, MARGIN, 16, { height: 30 });
+  doc.font('Helvetica-Bold').fontSize(13).fillColor(NAVY).text(clean(title), MARGIN + 40, 18, { width: width(doc) - 40, lineBreak: false });
+  if (subtitle) doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text(clean(subtitle), MARGIN + 40, 35, { width: width(doc) - 40, lineBreak: false });
+  doc.y = 56; doc.x = MARGIN;
 }
 
+const STATUS_RE = /status/i;
+const toneColor = (s) => (/off track|blocked|behind/i.test(s) ? '#b4361a' : /attention|minor|issue|risk|delay/i.test(s) ? '#b45309' : '#15803d');
+
+// one report, compact: person strip, then only the answered questions.
+// Short answers sit 3 to a row; long ones (and numbers with their detail lines) take the full width.
 function writeReport(doc, r) {
-  pageHeader(doc, 'Daily Report', `${r.company_name}  ·  ${r.department_name}`);
+  const w = width(doc);
+  const statusF = r.fields.find((f) => f.type === 'select' && STATUS_RE.test(f.label));
+  const status = statusF ? String(r.data[statusF.id] || '') : '';
 
-  // person / date box
-  const boxY = doc.y, w = width(doc);
-  doc.save().roundedRect(MARGIN, boxY, w, 50, 6).fill(SOFT).restore();
-  doc.save().rect(MARGIN, boxY, 4, 50).fill(VIOLET).restore();
-  doc.font('Helvetica-Bold').fontSize(13).fillColor(NAVY).text(clean(r.user_name), MARGIN + 16, boxY + 10, { width: w * 0.6 });
-  const roleLine = [r.user_designation, ROLE_LABEL[r.user_role]].filter(Boolean).join('  ·  '); // e.g. "Sales Executive · Employee"
-  doc.font('Helvetica').fontSize(9.5).fillColor(MUTED).text(clean(roleLine), MARGIN + 16, boxY + 29, { width: w * 0.6 });
-  doc.font('Helvetica-Bold').fontSize(11).fillColor(NAVY).text(fmtDate(r.report_date), MARGIN + w * 0.55, boxY + 12, { width: w * 0.45 - 16, align: 'right' });
-  doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(`Submitted ${fmtTime(r.created_at)}`, MARGIN + w * 0.4, boxY + 29, { width: w * 0.6 - 16, align: 'right' });
-  doc.x = MARGIN; doc.y = boxY + 64;
+  // person strip
+  ensureSpace(doc, 60);
+  const y0 = doc.y;
+  doc.save().roundedRect(MARGIN, y0, w, 34, 5).fill(SOFT).restore();
+  doc.save().rect(MARGIN, y0, 3, 34).fill(VIOLET).restore();
+  doc.font('Helvetica-Bold').fontSize(10.5).fillColor(NAVY).text(clean(r.user_name), MARGIN + 11, y0 + 6, { width: w * 0.55, lineBreak: false });
+  const who = [r.user_designation, ROLE_LABEL[r.user_role], r.company_name, r.department_name].filter(Boolean).join('  ·  ');
+  doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(clean(who), MARGIN + 11, y0 + 20, { width: w * 0.62, lineBreak: false, ellipsis: true });
+  doc.font('Helvetica-Bold').fontSize(9).fillColor(NAVY).text(fmtDate(r.report_date), MARGIN + w * 0.6, y0 + 6, { width: w * 0.4 - 10, align: 'right', lineBreak: false });
+  const right = [status ? '' : null, `Sent ${fmtTime(r.created_at)}${r.updated_at !== r.created_at ? ` · edited ${fmtTime(r.updated_at)}` : ''}`].filter((x) => x !== null).join('');
+  if (status) {
+    doc.font('Helvetica-Bold').fontSize(7.5);
+    const sw = doc.widthOfString(clean(status)) + 12; const sx = MARGIN + w - 10 - sw;
+    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(right, MARGIN + w * 0.3, y0 + 21, { width: w * 0.7 - 16 - sw, align: 'right', lineBreak: false });
+    doc.save().roundedRect(sx, y0 + 18, sw, 12, 6).fill(toneColor(status)).restore();
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff').text(clean(status), sx + 6, y0 + 20.5, { lineBreak: false });
+  } else {
+    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(right, MARGIN + w * 0.3, y0 + 21, { width: w * 0.7 - 10, align: 'right', lineBreak: false });
+  }
+  doc.x = MARGIN; doc.y = y0 + 42;
 
+  const COLS = 3, GAP = 12;
+  let cells = []; // short answers waiting to be laid out in a row
+  const flush = () => {
+    while (cells.length) {
+      const row = cells.splice(0, COLS);
+      const colW = (w - GAP * (row.length - 1)) / row.length; // 1 or 2 answers share the full width
+      const hs = row.map((c) => {
+        doc.font('Helvetica-Bold').fontSize(6.8); const lh = doc.heightOfString(c.label, { width: colW, characterSpacing: 0.2 });
+        doc.font(c.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9); const vh = doc.heightOfString(c.value, { width: colW });
+        return lh + 1.5 + vh;
+      });
+      const h = Math.max(...hs);
+      ensureSpace(doc, h + 6);
+      const y = doc.y;
+      row.forEach((c, i) => {
+        const x = MARGIN + i * (colW + GAP);
+        doc.font('Helvetica-Bold').fontSize(6.8).fillColor(MUTED).text(c.label, x, y, { width: colW, characterSpacing: 0.2 });
+        doc.font(c.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(c.color || NAVY).text(c.value, x, doc.y + 1.5, { width: colW });
+      });
+      doc.x = MARGIN; doc.y = y + h + 6;
+    }
+  };
+  const fullWidth = (label, body, extra) => {
+    flush();
+    doc.font('Helvetica-Bold').fontSize(6.8); const lh = doc.heightOfString(label, { width: w });
+    ensureSpace(doc, lh + 14);
+    doc.fillColor(MUTED).text(label, MARGIN, doc.y, { width: w, characterSpacing: 0.2 });
+    doc.font('Helvetica').fontSize(9).fillColor(NAVY).text(body, MARGIN, doc.y + 1.5, { width: w, lineGap: 1 });
+    if (extra) extra();
+    doc.y += 5;
+  };
+
+  let skipped = 0; let pendingSection = null;
   for (const f of r.fields) {
-    if (f.type === 'section') {
-      ensureSpace(doc, 60);
-      doc.moveDown(0.6);
-      doc.font('Helvetica-Bold').fontSize(12).fillColor(VIOLET).text(clean(f.label), MARGIN, doc.y, { width: w });
-      const ly = doc.y + 3;
-      doc.save().moveTo(MARGIN, ly).lineTo(MARGIN + w, ly).lineWidth(1.2).strokeColor('#eadcff').stroke().restore();
-      doc.y = ly + 8;
-      continue;
-    }
+    if (f.type === 'section') { pendingSection = f.label.replace(/^\s*\d+[.)]\s*/, ''); continue; }
     const items = f.type === 'number' ? (r.data[`${f.id}__items`] || []) : [];
-    const a = clean(answerText(f, r.data[f.id]) + (items.length ? '\n' + items.map((t, i) => `${i + 1}. ${t}`).join('\n') : ''));
-    if (!a) {
-      // unanswered: one compact line so empty questions don't waste a page
-      ensureSpace(doc, 22);
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor(MUTED).text(clean(f.label).toUpperCase(), MARGIN, doc.y, { width: w, characterSpacing: 0.3, continued: true })
-        .font('Helvetica-Oblique').fillColor('#a9a7c0').text('   not answered', { characterSpacing: 0 });
-      doc.moveDown(0.6);
-    } else {
-      ensureSpace(doc, 40);
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor(MUTED).text(clean(f.label).toUpperCase(), MARGIN, doc.y, { width: w, characterSpacing: 0.3 });
-      doc.moveDown(0.15);
-      doc.font('Helvetica').fontSize(11).fillColor(NAVY).text(a, MARGIN, doc.y, { width: w, lineGap: 2 });
-      // tagged people who marked this done, with their note on what was done
-      for (const d of (r.done || []).filter((x) => x.field_id === f.id)) {
-        ensureSpace(doc, 30);
-        doc.moveDown(0.2);
-        doc.font('Helvetica-Bold').fontSize(9).fillColor('#15803d').text(`Done by ${clean(d.name)}  ·  ${fmtTime(d.done_at)}`, MARGIN + 10, doc.y, { width: w - 10 });
-        if (d.note) doc.font('Helvetica').fontSize(9.5).fillColor(NAVY).text(clean(d.note), MARGIN + 10, doc.y, { width: w - 10, lineGap: 1 });
-      }
-      doc.moveDown(0.55);
+    const v = clean(answerText(f, r.data[f.id])).trim();
+    if (!v) { skipped++; continue; }
+    if (pendingSection) { // a section heading only when something under it was answered
+      flush();
+      ensureSpace(doc, 34);
+      doc.y += 3;
+      doc.font('Helvetica-Bold').fontSize(9).fillColor(VIOLET).text(clean(pendingSection).toUpperCase(), MARGIN, doc.y, { width: w, characterSpacing: 0.5 });
+      const ly = doc.y + 1.5; doc.save().moveTo(MARGIN, ly).lineTo(MARGIN + w, ly).lineWidth(0.6).strokeColor('#eadcff').stroke().restore();
+      doc.y = ly + 5; pendingSection = null;
     }
-    doc.save().moveTo(MARGIN, doc.y - 4).lineTo(MARGIN + w, doc.y - 4).lineWidth(0.5).strokeColor(LINE).stroke().restore();
+    const label = clean(f.label).toUpperCase();
+    const done = (r.done || []).filter((x) => x.field_id === f.id);
+    if (items.length) {
+      fullWidth(`${label}  ·  ${v}`, items.map((t, i) => `${i + 1}. ${clean(t)}`).join('\n'));
+    } else if (!done.length && !v.includes('\n') && v.length <= 70) {
+      cells.push({ label, value: v, bold: f.type === 'number' || f === statusF, color: f === statusF ? toneColor(v) : null });
+    } else {
+      fullWidth(label, v, () => {
+        for (const d of done) {
+          const line = `Done by ${clean(d.name)} (${fmtTime(d.done_at)})${d.note ? ': ' + clean(d.note) : ''}`;
+          doc.font('Helvetica').fontSize(8).fillColor('#15803d').text(line, MARGIN + 8, doc.y + 1, { width: w - 8 });
+        }
+      });
+    }
   }
-  if (r.updated_at !== r.created_at) {
-    ensureSpace(doc, 20);
-    doc.moveDown(0.3).font('Helvetica-Oblique').fontSize(8.5).fillColor(MUTED).text(`Last edited ${fmtTime(r.updated_at)}`, MARGIN, doc.y, { width: w });
-  }
+  flush();
+  if (skipped) { ensureSpace(doc, 12); doc.font('Helvetica-Oblique').fontSize(7).fillColor('#a9a7c0').text(`${skipped} question${skipped === 1 ? '' : 's'} not answered`, MARGIN, doc.y, { width: w }); }
 }
 
 // shorten text with "..." so it fits one table cell (uses the current font/size)
@@ -115,28 +157,31 @@ function fit(doc, s, maxW) {
 function coverPage(doc, { title, subtitle, reports }) {
   pageHeader(doc, title, subtitle);
   const w = width(doc);
-  doc.font('Helvetica').fontSize(10.5).fillColor(NAVY)
-    .text(`${reports.length} report${reports.length === 1 ? '' : 's'} included. Each report starts on its own page.`, MARGIN, doc.y, { width: w });
-  doc.moveDown(1);
+  doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text(`${reports.length} report${reports.length === 1 ? '' : 's'}`, MARGIN, doc.y, { width: w });
+  doc.y += 4;
   if (!reports.length) {
-    doc.font('Helvetica-Oblique').fontSize(11).fillColor(MUTED).text('No reports found for this selection.', { width: w });
+    doc.font('Helvetica-Oblique').fontSize(10).fillColor(MUTED).text('No reports found for this selection.', { width: w });
     return;
   }
-  const cols = [{ k: 'Date', w: 0.22 }, { k: 'Member', w: 0.3 }, { k: 'Designation', w: 0.18 }, { k: 'Department', w: 0.3 }];
-  const row = (vals, bold, fill) => {
-    ensureSpace(doc, 22);
+  const cols = [{ k: 'Date', w: 0.18 }, { k: 'Member', w: 0.27 }, { k: 'Designation', w: 0.2 }, { k: 'Department', w: 0.23 }, { k: 'Status', w: 0.12 }];
+  const row = (vals, bold, fill, colors = []) => {
+    ensureSpace(doc, 15);
     const y = doc.y;
-    if (fill) doc.save().rect(MARGIN, y - 3, w, 18).fill(fill).restore();
-    let x = MARGIN + 6;
+    if (fill) doc.save().rect(MARGIN, y - 2, w, 14).fill(fill).restore();
+    let x = MARGIN + 5;
     vals.forEach((v, i) => {
-      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 8.5 : 9.5).fillColor(bold ? MUTED : NAVY)
-        .text(fit(doc, clean(v), cols[i].w * w - 10), x, y, { lineBreak: false });
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 7 : 8).fillColor(bold ? MUTED : (colors[i] || NAVY))
+        .text(fit(doc, clean(v), cols[i].w * w - 8), x, y, { lineBreak: false });
       x += cols[i].w * w;
     });
-    doc.y = y + 18;
+    doc.y = y + 14;
   };
   row(cols.map((c) => c.k.toUpperCase()), true, SOFT);
-  reports.forEach((r, i) => row([fmtDate(r.report_date), r.user_name, r.user_designation || ROLE_LABEL[r.user_role] || '', r.department_name], false, i % 2 ? '#fbfaff' : null));
+  reports.forEach((r, i) => {
+    const sf = r.fields.find((f) => f.type === 'select' && STATUS_RE.test(f.label)); const st = sf ? String(r.data[sf.id] || '') : '';
+    row([fmtDate(r.report_date), r.user_name, r.user_designation || ROLE_LABEL[r.user_role] || '', r.department_name, st], false, i % 2 ? '#fbfaff' : null, [null, null, null, null, st ? toneColor(st) : null]);
+  });
+  doc.y += 8;
 }
 
 function footers(doc) {
@@ -145,8 +190,8 @@ function footers(doc) {
     doc.switchToPage(i);
     const keep = doc.page.margins.bottom;
     doc.page.margins.bottom = 0; // allow writing in the bottom margin without a new page
-    doc.font('Helvetica').fontSize(8).fillColor(MUTED)
-      .text(`Judibas G.O.C  ·  Daily Reports  ·  Page ${i + 1} of ${range.count}`, MARGIN, doc.page.height - 32, { width: width(doc), align: 'center', lineBreak: false });
+    doc.font('Helvetica').fontSize(7).fillColor(MUTED)
+      .text(`Judibas G.O.C  ·  Daily Reports  ·  Page ${i + 1} of ${range.count}`, MARGIN, doc.page.height - 22, { width: width(doc), align: 'center', lineBreak: false });
     doc.page.margins.bottom = keep;
   }
 }
@@ -162,18 +207,25 @@ function sendReportPdf(res, r) {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${safeName(`${r.user_name}-${r.report_date}`)}.pdf"`);
   doc.pipe(res);
+  pageHeader(doc, 'Daily Report', `${r.company_name}  ·  ${r.department_name}`);
   writeReport(doc, r);
   footers(doc);
   doc.end();
 }
-// Stream several reports: a summary page, then one report per page.
+// Stream several reports: a compact summary table, then the reports one after another (no page per report).
 function sendReportsPdf(res, { title, subtitle, filename, reports }) {
   const doc = newDoc(title);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${safeName(filename)}.pdf"`);
   doc.pipe(res);
   coverPage(doc, { title, subtitle, reports });
-  for (const r of reports) { doc.addPage(); writeReport(doc, r); }
+  reports.forEach((r, i) => {
+    if (i) { // a little space and a rule between reports
+      ensureSpace(doc, 90);
+      doc.y += 6; doc.save().moveTo(MARGIN, doc.y).lineTo(MARGIN + width(doc), doc.y).lineWidth(0.8).strokeColor(LINE).stroke().restore(); doc.y += 8;
+    } else ensureSpace(doc, 90);
+    writeReport(doc, r);
+  });
   footers(doc);
   doc.end();
 }

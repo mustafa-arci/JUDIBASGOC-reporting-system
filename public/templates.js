@@ -18,9 +18,11 @@ const TEMPLATES = {
   ],
   'HR End-of-Day (EOD)': [
     { label: 'Recruitment & Hiring', type: 'section' },
-    { label: 'CVs screened / shortlisted', type: 'text', help: 'Number & role, e.g. 30 screened / 8 shortlisted – Sales Executive' },
-    { label: 'Calls / interviews conducted', type: 'text', help: 'Number & role, e.g. 5 interviews – Accountant' },
-    { label: 'Offers sent / onboarding completed', type: 'textarea', help: 'Details' },
+    { label: 'CVs screened', type: 'number', detailsLabel: 'Candidate name + role' },
+    { label: 'Candidates shortlisted', type: 'number', detailsLabel: 'Candidate name + role' },
+    { label: 'Interviews conducted', type: 'number', detailsLabel: 'Candidate + role + result' },
+    { label: 'Offers sent', type: 'number', detailsLabel: 'Candidate + role + offer status' },
+    { label: 'New joiners onboarded', type: 'number', detailsLabel: 'Name + role + department' },
     { label: 'Attendance & Employee Operations', type: 'section' },
     { label: 'Attendance / leave updates handled', type: 'textarea', help: 'Summary' },
     { label: 'Employee queries / grievances resolved', type: 'textarea', help: 'Summary' },
@@ -305,9 +307,8 @@ const TEMPLATES = {
     { label: 'Decisions or support needed', type: 'textarea', mention: true, help: 'Type @ to tag who it is pending on (one per line). One per line, e.g. Sign off on next month\'s hiring plan' },
   ],
 };
-// Number questions that count things (calls, clients, meetings, admissions…) ask for one detail line
-// per item: "Calls made: 3" -> 3 rows to describe each call. Amounts, %, hours, fees and mass actions don't.
-const NOT_COUNTABLE_RE = /hours?|time|amount|%|percent|connects|fee|collected|attendance|total|rate|budget|salary|price|cost|revenue|value|score|emails sent|calls dialed/i;
-const isCountable = (label) => !NOT_COUNTABLE_RE.test(String(label || ''));
-for (const fields of Object.values(TEMPLATES)) for (const f of fields) if (f.type === 'number' && isCountable(f.label)) f.details = true;
+// Every number question asks for one detail line per item: "Calls made: 3" -> 3 rows to describe each call.
+// (Each department can switch this off, for the whole form or one question, in the form editor.)
+const isCountable = () => true;
+for (const fields of Object.values(TEMPLATES)) for (const f of fields) if (f.type === 'number') f.details = true;
 if (typeof module !== 'undefined') module.exports = { TEMPLATES, isCountable };

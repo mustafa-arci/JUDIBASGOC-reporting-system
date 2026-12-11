@@ -650,3 +650,7 @@ body.drawer-open { overflow: hidden; }
 .items-list { margin: 6px 0 0; padding-left: 22px; }
 .items-list li { padding: 3px 0; }
 .items-list li::marker { color: var(--accent); font-weight: 800; }
+.danger-zone { border: 1px solid var(--danger-line); border-radius: 14px; padding: 14px 14px 12px !important; background: var(--danger-soft); }
+.danger-zone h3 { color: var(--danger-ink) !important; }
+.details-all { padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); margin: 0 0 14px; }
+.details-all .small { color: var(--accent-ink); opacity: .85; }
