@@ -925,6 +925,7 @@ async function viewDeptEditor(id) {
 }
 
 // ---------- Super Admin: users ----------
+const TF = { q: '', dept: '', role: '', status: '' }; // Team members search & filters (kept while you move around)
 async function viewUsers() {
   const q = hashQuery(); const cid = q.get('company') || ''; const editId = q.get('edit');
   const [users, depts, { companies }] = await Promise.all([
@@ -945,11 +946,15 @@ async function viewUsers() {
     </div>
     <div class="two">
       <div class="panel" style="padding:0">
-        ${users.length ? `<table><thead><tr><th>Name</th><th>Company / Department</th><th>Role</th><th></th></tr></thead><tbody>
-        ${users.map((x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Disabled</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div></td>
-          <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
-          <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ' <span class="badge grey" title="Only you can see this person">🔒 Hidden</span>' : ''}</td><td>${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>`}</td></tr>`).join('')}
-        </tbody></table>` : '<div class="empty" style="border:0">No team members here yet.</div>'}
+        ${users.length ? `<div class="tm-filters">
+          <input type="search" id="tq" placeholder="🔍 Search name, email or designation…" value="${esc(TF.q)}">
+          <select id="tdept"><option value="">All departments</option>${[...new Set(users.filter((x) => x.department_name).map((x) => x.department_name))].sort().map((n) => `<option ${TF.dept === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+          <select id="trole"><option value="">All roles</option>${[...new Set(users.map((x) => x.role))].map((r) => `<option value="${r}" ${TF.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select>
+          <select id="tstat"><option value="">Active & disabled</option><option value="active" ${TF.status === 'active' ? 'selected' : ''}>Active only</option><option value="disabled" ${TF.status === 'disabled' ? 'selected' : ''}>Disabled only</option></select>
+          <span class="small muted" id="tcount"></span>
+        </div>
+        <table><thead><tr><th>Name</th><th>Company / Department</th><th>Role</th><th></th></tr></thead><tbody id="tbody"></tbody></table>
+        <div class="empty" id="tnone" style="border:0" hidden>No team members match your search.</div>` : '<div class="empty" style="border:0">No team members here yet.</div>'}
       </div>
       <form class="panel" id="uf">
         <h2>${editing ? `Edit ${esc(editing.name)}` : 'Add team member'}</h2>
@@ -978,6 +983,30 @@ async function viewUsers() {
   };
   syncRole();
   qs('#ur').onchange = syncRole;
+  const row = (x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Disabled</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div></td>
+    <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
+    <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ' <span class="badge grey" title="Only you can see this person">🔒 Hidden</span>' : ''}</td><td>${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>`}</td></tr>`;
+  const renderRows = () => {
+    if (!qs('#tbody')) return;
+    const words = TF.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = users.filter((x) => {
+      const hay = `${x.name} ${x.email} ${x.designation || ''} ${x.company_name || ''} ${x.department_name || ''}`.toLowerCase();
+      return words.every((w) => hay.includes(w))
+        && (!TF.dept || x.department_name === TF.dept)
+        && (!TF.role || x.role === TF.role)
+        && (!TF.status || (TF.status === 'active' ? x.active : !x.active));
+    });
+    qs('#tbody').innerHTML = shown.map(row).join('');
+    qs('#tnone').hidden = shown.length > 0;
+    qs('#tcount').textContent = shown.length === users.length ? `${users.length} people` : `${shown.length} of ${users.length}`;
+  };
+  if (qs('#tbody')) {
+    // a remembered department/role that isn't in this list would hide everyone
+    for (const [k, id] of [['dept', '#tdept'], ['role', '#trole']]) if (TF[k] && qs(id).value !== TF[k]) TF[k] = '';
+    qs('#tq').oninput = (e) => { TF.q = e.target.value; renderRows(); };
+    for (const [k, id] of [['dept', '#tdept'], ['role', '#trole'], ['status', '#tstat']]) qs(id).onchange = (e) => { TF[k] = e.target.value; renderRows(); };
+  }
+  renderRows();
   qs('#uc').onchange = (e) => (qs('#ud').innerHTML = deptOptions(e.target.value, null));
   qs('#cfilter').onchange = (e) => go(`#/admin/users${e.target.value ? `?company=${e.target.value}` : ''}`);
   qs('#uf').onsubmit = async (e) => {

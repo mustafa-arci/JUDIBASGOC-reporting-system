@@ -351,6 +351,34 @@ const ONE_TIME_STEPS = [
     }
     console.log(`[one-time] C-D & Managemental department added to: ${added.join(', ') || 'no company'}`);
   }],
+  // bd_yubis_forms_v1: Business Development departments (any company) get the ready Business Development form,
+  // and Yubis gets an "Admission & Operations" department with the institute form. Forms that already
+  // have questions are never replaced (the log lists them).
+  ['bd_yubis_forms_v1', async () => {
+    const { TEMPLATES } = require('./public/templates.js');
+    const bd = JSON.stringify(cleanFields(TEMPLATES['Business Development']));
+    const adm = JSON.stringify(cleanFields(TEMPLATES['Admission & Operations (Institute)']));
+    const companies = await db.all('SELECT id, name FROM companies ORDER BY id');
+    const depts = await db.all('SELECT id, company_id, name, fields FROM departments ORDER BY id');
+    const cname = (id) => (companies.find((c) => c.id === id) || {}).name;
+    const isEmpty = (d) => !JSON.parse(d.fields || '[]').length;
+    const log = [];
+    for (const d of depts.filter((x) => /business\s*dev|\bbd\b/i.test(x.name))) {
+      if (isEmpty(d)) { await db.run('UPDATE departments SET fields = ? WHERE id = ?', [bd, d.id]); log.push(`BD form added: ${cname(d.company_id)} / ${d.name}`); }
+      else log.push(`BD kept (already has a form): ${cname(d.company_id)} / ${d.name}`);
+    }
+    for (const c of companies.filter((x) => /yubis/i.test(x.name))) {
+      const d = depts.find((x) => x.company_id === c.id && /admission/i.test(x.name));
+      if (d && isEmpty(d)) { await db.run('UPDATE departments SET fields = ? WHERE id = ?', [adm, d.id]); log.push(`Admission form added: ${c.name} / ${d.name}`); }
+      else if (d) log.push(`Admission kept (already has a form): ${c.name} / ${d.name}`);
+      else {
+        const r = await db.run(`INSERT INTO departments (company_id, name, description, fields, hidden_from_hr, created_at) VALUES (?, ?, ?, ?, 0, ?)
+          ON CONFLICT DO NOTHING`, [c.id, 'Admission & Operations', 'Student admissions, fees, classes & institute operations', adm, nowUtc()]);
+        if (r.changes) log.push(`Admission & Operations department created: ${c.name}`);
+      }
+    }
+    console.log(`[one-time] forms: ${log.join(' | ') || 'nothing to change'}`);
+  }],
 ];
 let oneTimeChecked = false;
 async function runOneTimeSteps() {
