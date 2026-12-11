@@ -17,7 +17,7 @@ const ROLE_HELP = {
   team_lead: "Views their own department's reports (not leadership's). Submits own daily report.",
   employee: 'Submits and views their own daily reports.',
   super_admin: 'Manages companies, departments, forms and users. Sees everything. Does not submit reports.',
-  observer: '🔒 Hidden. Views every report in every company, read-only. Does not submit reports. Only you (Super Admin) can see, add or edit this person: they never appear in team lists, @tag lists or anywhere else.',
+  observer: 'Hidden. Views every report in every company, read-only. Does not submit reports. Only you (Super Admin) can see, add or edit this person: they never appear in team lists, @tag lists or anywhere else.',
 };
 
 // ---------- utils ----------
@@ -83,19 +83,19 @@ function attachMentions(root = document) {
 
 // ---------- light / dark theme ----------
 const currentTheme = () => document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-const themeLabel = () => (currentTheme() === 'dark' ? '☀️ Light theme' : '🌙 Dark theme');
+const themeLabel = () => (currentTheme() === 'dark' ? `${icon('sun', 'sm')} Light` : `${icon('moon', 'sm')} Dark`);
 function bindThemeToggle() {
   const el = qs('#themeToggle'); if (!el) return;
-  el.textContent = themeLabel();
+  el.innerHTML = themeLabel();
   el.onclick = (e) => {
     e.preventDefault();
     const next = currentTheme() === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('theme', next); } catch (er) { /* private mode: theme just won't be remembered */ }
-    el.textContent = themeLabel();
+    el.innerHTML = themeLabel();
   };
 }
-const authThemeButton = () => `<button type="button" class="theme-toggle sm" id="themeToggle"></button>`;
+const authThemeButton = () => `<button type="button" class="ghost theme-toggle sm" id="themeToggle"></button>`;
 
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -158,70 +158,151 @@ function trail({ company, dept, last }) {
 function crumbs(items) {
   return `<div class="crumbs">${items.map((it, i) => (it.href ? `<a href="${it.href}">${esc(it.label)}</a>` : esc(it.label)) + (i < items.length - 1 ? '<span class="sep">›</span>' : '')).join('')}</div>`;
 }
+// ---------- icons (line icons, inherit the text colour) ----------
+const ICON_PATHS = {
+  home: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  reports: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  write: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h5"/><path d="M14 3v5h5"/><path d="M19.5 13.5l-5.5 5.5-2.5.5.5-2.5 5.5-5.5a1.4 1.4 0 0 1 2 2z"/>',
+  building: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M9 17h1M14 17h1"/>',
+  team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  forms: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  check: '<path d="M20 6L9 17l-5-5"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  left: '<path d="M15 18l-6-6 6-6"/>',
+  right: '<path d="M9 18l6-6-6-6"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  cloud: '<path d="M7 18a5 5 0 1 1 .6-9.96A6 6 0 0 1 19 10a4 4 0 0 1-1 7.9"/><path d="M9 15l2 2 4-4"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
+};
+const icon = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
+
+// avatar with initials; colour picked from the name so it stays the same everywhere
+const AVATAR_COLORS = ['#5B2FD1', '#C24BD6', '#0F766E', '#B45309', '#1D4ED8', '#BE185D', '#4338CA', '#047857'];
+const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+function avatar(name, cls = '') {
+  let h = 0; for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `<span class="avatar ${cls}" style="background:${AVATAR_COLORS[h % AVATAR_COLORS.length]}" aria-hidden="true">${esc(initials(name))}</span>`;
+}
+// status answers ("On Track", "Behind Target"…) -> colour tone
+const statusTone = (s) => (/off track|blocked|behind|not achieved|critical/i.test(s) ? 'bad' : /attention|minor|issue|risk|delay/i.test(s) ? 'warn' : /no status/i.test(s) ? 'grey' : 'ok');
+const statusChip = (s) => (s ? `<span class="badge status-chip ${statusTone(s)}"><span class="dot"></span>${esc(s)}</span>` : '');
+// the first "Status" question of a report form, and its answer
+const statusField = (fields) => (fields || []).find((f) => f.type === 'select' && /status/i.test(f.label));
+const statusOf = (r) => { const f = statusField(r.fields); return f ? r.data[f.id] || '' : ''; };
+
 const roleBadge = (r) => (['director', 'asst_director', 'management'].includes(r) ?`<span class="badge">${ROLE_LABEL[r]}</span>` : r === 'hr' || r === 'team_lead' ? `<span class="badge grey">${ROLE_LABEL[r]}</span>` : '');
 
 // ---------- layout ----------
-function shell(content) {
+// sidebar on desktop; on phones a top bar + bottom navigation, with "More" sliding the full menu in
+function shell(content, opts = {}) {
   const h = (location.hash && location.hash !== '#' ? location.hash : '#/dashboard').split('?')[0];
-  const link = (href, label, match) => `<a href="${href}" class="${(match ? match(h) : h === href) ? 'on' : ''}">${label}</a>`;
   const browse = (x) => x === '#/' || x.startsWith('#/company') || x.startsWith('#/dept') || x.startsWith('#/report/');
-  const pendBadge = S.pendingCount ? ` <span class="nav-badge" title="${S.pendingCount} pending on you">${S.pendingCount}</span>` : '';
-  let nav = link('#/dashboard', `📊 Dashboard${pendBadge}`) + link('#/reports', '🔎 Reports');
-  if (allCompanies()) nav += link('#/', '🏢 All companies', browse);
-  else if (['management', 'hr'].includes(role())) nav += link(`#/company/${S.user.company_id}`, '🏢 My company', browse);
-  else if (role() === 'team_lead') nav += link(`#/dept/${S.user.department_id}`, '👥 My team', browse);
-  if (submitsReports()) nav += link('#/my', '📝 My daily report');
-  if (isSuper()) nav += `<div class="sec">Super Admin</div>
-    ${link('#/admin/companies', 'Companies')}
-    ${link('#/admin/departments', 'Departments & forms', (x) => x.startsWith('#/admin/dep'))}
-    ${link('#/admin/users', 'Team members')}
-    ${link('#/admin/logins', 'Login activity')}`;
-  else if (role() === 'hr') nav += `<div class="sec">HR</div>${link('#/admin/users', '👤 Team members')}${link('#/admin/logins', '🔐 Login activity')}${link('#/admin/departments', '📝 Department forms', (x) => x.startsWith('#/admin/dep'))}`;
-  else if (role() === 'management') nav += `<div class="sec">C-D & Management</div>${link('#/admin/departments', '📝 Department forms', (x) => x.startsWith('#/admin/dep'))}`;
+  const items = [];
+  const add = (group, href, label, ic, match) => items.push({ group, href, label, ic, on: match ? match(h) : h === href });
+  add('', '#/dashboard', 'Dashboard', 'home');
+  if (submitsReports()) add('', '#/my', 'My daily report', 'write');
+  add('', '#/reports', 'Reports', 'reports');
+  if (allCompanies()) add('', '#/', 'All companies', 'building', browse);
+  else if (['management', 'hr'].includes(role())) add('', `#/company/${S.user.company_id}`, 'My company', 'building', browse);
+  else if (role() === 'team_lead') add('', `#/dept/${S.user.department_id}`, 'My team', 'team', browse);
+  const mg = isSuper() ? 'Manage' : role() === 'hr' ? 'HR' : 'C-D & Management';
+  if (isSuper()) add(mg, '#/admin/companies', 'Companies', 'building');
+  if (managesUsers()) add(mg, '#/admin/users', 'Team members', 'team');
+  if (editsForms()) add(mg, '#/admin/departments', isSuper() ? 'Departments & forms' : 'Department forms', 'forms', (x) => x.startsWith('#/admin/dep'));
+  if (managesUsers()) add(mg, '#/admin/logins', 'Login activity', 'lock');
+  add('Account', '#/account', 'Change password', 'key');
+  const badge = (it) => (it.href === '#/dashboard' && S.pendingCount ? `<span class="nav-badge" title="${S.pendingCount} pending on you">${S.pendingCount}</span>` : '');
+  let nav = ''; let group = null;
+  for (const it of items) {
+    if (it.group !== group) { group = it.group; if (group) nav += `<div class="sec">${esc(group)}</div>`; }
+    nav += `<a class="nav ${it.on ? 'on' : ''}" href="${it.href}" ${it.on ? 'aria-current="page"' : ''}>${icon(it.ic)}<span>${it.label}</span>${badge(it)}</a>`;
+  }
+  // phone bottom bar: the 3 most used places + More
+  const primary = items.filter((it) => !it.group).slice(0, 3);
+  const short = { 'My daily report': 'My report', 'All companies': 'Companies', Dashboard: 'Home', 'My company': 'Company' };
+  const bottom = primary.map((it) => `<a href="${it.href}" class="${it.on ? 'on' : ''}" ${it.on ? 'aria-current="page"' : ''}>${icon(it.ic)}<span>${short[it.label] || it.label}</span>${badge(it)}</a>`).join('')
+    + `<button type="button" id="navMore" aria-label="More pages" aria-expanded="false">${icon('menu')}<span>More</span></button>`;
+  const sub = S.user.company_name || (allCompanies() ? 'All companies' : '');
+  document.body.classList.toggle('focus-mode', !!opts.focus);
+  document.body.classList.remove('nav-open');
   $app.innerHTML = `
+  <header class="topbar">
+    <img class="for-light" src="/logo.png" alt=""><img class="for-dark" src="/logo-white.png" alt="">
+    <div class="t">JUDIBAS<small>${esc(sub)}</small></div>
+    <a href="#/account" aria-label="My account">${avatar(S.user.name, 'sm')}</a>
+  </header>
   <div class="shell">
-    <nav class="side">
-      <div class="logo"><img src="/logo-white.png" alt="Judibas G.O.C"></div>
-      <div class="brand">Daily Reports<small>${esc(S.user.company_name || (allCompanies() ? 'All companies' : ''))}</small></div>
+    <nav class="side" aria-label="Main">
+      <div class="brand-row"><img class="for-light" src="/logo.png" alt=""><img class="for-dark" src="/logo-white.png" alt="">
+        <div><div class="brand-name">JUDIBAS</div><div class="brand-sub">Daily Reports${sub ? ' · ' + esc(sub) : ''}</div></div></div>
       ${nav}
-      <div class="sec">Account</div>
-      ${link('#/account', 'Change password')}
-      <a href="#" id="themeToggle"></a>
-      <div class="me"><b>${esc(S.user.name)}</b>${S.user.designation ? `${esc(S.user.designation)}<br>` : ''}${ROLE_LABEL[role()]}${S.user.department_name ? ` · ${esc(S.user.department_name)}` : ''}
-        <div><button class="sm" id="logout">Log out</button></div></div>
+      <div class="me">
+        <div class="me-card">${avatar(S.user.name)}<div style="min-width:0"><b>${esc(S.user.name)}</b>
+          <div class="small muted">${S.user.designation ? esc(S.user.designation) + ' · ' : ''}${ROLE_LABEL[role()]}</div></div></div>
+        <div class="me-tools"><button type="button" class="ghost sm theme-toggle" id="themeToggle"></button>
+          <button type="button" class="ghost sm" id="logout">${icon('logout', 'sm')} Log out</button></div>
+      </div>
     </nav>
-    <main class="main">${content}</main>
-  </div>`;
-  qs('#logout').onclick = async () => { await api('POST', '/api/logout'); S.user = null; S.pendingCount = 0; go('#/login'); };
+    <div class="nav-backdrop" id="navBackdrop"></div>
+    <main class="main" id="main">${content}</main>
+  </div>
+  <nav class="bottom-nav" aria-label="Quick" style="--n:${primary.length + 1}">${bottom}</nav>`;
+  qs('#logout').onclick = async () => { await api('POST', '/api/logout'); S.user = null; S.pendingCount = 0; document.body.className = ''; go('#/login'); };
+  const setNav = (open) => { document.body.classList.toggle('nav-open', open); qs('#navMore').setAttribute('aria-expanded', String(open)); };
+  qs('#navMore').onclick = () => setNav(!document.body.classList.contains('nav-open'));
+  qs('#navBackdrop').onclick = () => setNav(false);
   bindThemeToggle();
 }
 
 // ---------- form rendering ----------
+// Choices are tap-friendly: a "Status" question becomes colour-coded cards, other short lists become chips.
+// They stay real radio buttons / checkboxes, so reading the form (readFields) works the same.
 function renderField(f, value, prefix = 'fld') {
   const name = `${prefix}_${f.id}`;
   const req = f.required ? ' <span class="req">*</span>' : '';
   const help = f.help ? `<div class="help">${esc(f.help)}</div>` : '';
   if (f.type === 'section') return `<div class="fsec"><h3>${esc(f.label)}</h3>${help}</div>`;
   const v = value ?? '';
+  const tag = f.mention ? ' <span class="at-tag" title="Every line must @tag the person it is pending on">@ tag who</span>' : '';
+  const group = (inner) => `<fieldset class="f" style="border:0;padding:0;margin:0 0 18px;min-width:0"><legend class="f-label" style="padding:0">${esc(f.label)}${req}${tag}</legend>${inner}${help}</fieldset>`;
+  const radioChips = (opts, cur) => `<div class="chip-group">${opts.map(([val, label]) => `<label class="chip-opt"><input type="radio" name="${name}" value="${esc(val)}" ${String(cur) === String(val) ? 'checked' : ''}>${esc(label)}</label>`).join('')}</div>`;
+  switch (f.type) {
+    case 'select': {
+      const opts = f.options || [];
+      if (/status/i.test(f.label) && opts.length <= 6) {
+        return group(`<div class="choice-cards">${opts.map((o) => `<label class="choice ${statusTone(o)}"><input type="radio" name="${name}" value="${esc(o)}" ${o === v ? 'checked' : ''}><span class="dot"></span><span>${esc(o)}</span><span class="tick">${icon('check')}</span></label>`).join('')}</div>`);
+      }
+      if (opts.length <= 8) return group(radioChips(opts.map((o) => [o, o]), v));
+      return `<label class="f"><span>${esc(f.label)}${req}</span><select name="${name}"><option value="">Select…</option>${opts.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${help}</label>`;
+    }
+    case 'checkboxes': {
+      const arr = Array.isArray(value) ? value : [];
+      return group(`<div class="chip-group">${(f.options || []).map((o) => `<label class="chip-opt"><input type="checkbox" name="${name}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div>`);
+    }
+    case 'yesno': return group(radioChips([['yes', 'Yes'], ['no', 'No']], v));
+    case 'rating': return group(radioChips([1, 2, 3, 4, 5].map((n) => [n, `${n} / 5`]), v));
+    default: break;
+  }
   let input;
   switch (f.type) {
     case 'textarea': input = `<textarea name="${name}" data-mention>${esc(plainMentions(v))}</textarea>`; break;
-    case 'number': input = `<input type="number" step="any" name="${name}" value="${esc(v)}">`; break;
+    case 'number': input = `<input type="number" inputmode="decimal" step="any" name="${name}" value="${esc(v)}">`; break;
     case 'date': input = `<input type="date" name="${name}" value="${esc(v)}">`; break;
     case 'time': input = `<input type="time" name="${name}" value="${esc(v)}">`; break;
-    case 'select':
-      input = `<select name="${name}"><option value="">— Select —</option>${(f.options || []).map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; break;
-    case 'checkboxes': {
-      const arr = Array.isArray(value) ? value : [];
-      input = (f.options || []).map((o) => `<label class="check"><input type="checkbox" name="${name}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''}> <span>${esc(o)}</span></label>`).join(''); break;
-    }
-    case 'yesno':
-      input = `<div class="actions">${['yes', 'no'].map((o) => `<label class="check"><input type="radio" name="${name}" value="${o}" ${v === o ? 'checked' : ''}> <span>${o === 'yes' ? 'Yes' : 'No'}</span></label>`).join('')}</div>`; break;
-    case 'rating':
-      input = `<div class="rating">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="${name}" value="${n}" ${String(v) === String(n) ? 'checked' : ''}><span>${n} ★</span></label>`).join('')}</div>`; break;
     default: input = `<input type="text" name="${name}" value="${esc(plainMentions(v))}" data-mention autocomplete="off">`;
   }
-  const tag = f.mention ? ' <span class="at-tag" title="Every line must @tag the person it is pending on">@ tag who</span>' : '';
   return `<label class="f"><span>${esc(f.label)}${req}${tag}</span>${input}${help}</label>`;
 }
 function readFields(form, fields, prefix = 'fld') {
@@ -230,7 +311,7 @@ function readFields(form, fields, prefix = 'fld') {
     const name = `${prefix}_${f.id}`;
     if (f.type === 'section') continue;
     if (f.type === 'checkboxes') data[f.id] = qsa(`[name="${name}"]:checked`, form).map((i) => i.value);
-    else if (f.type === 'yesno' || f.type === 'rating') { const c = qs(`[name="${name}"]:checked`, form); data[f.id] = c ? c.value : ''; }
+    else if (f.type === 'yesno' || f.type === 'rating' || (f.type === 'select' && qs(`input[type=radio][name="${name}"]`, form))) { const c = qs(`[name="${name}"]:checked`, form); data[f.id] = c ? c.value : ''; }
     else { const el = form.elements[name]; data[f.id] = el ? el.value : ''; }
   }
   return data;
@@ -238,12 +319,14 @@ function readFields(form, fields, prefix = 'fld') {
 function showAnswer(f, v) {
   if (f.type === 'section') return `<div class="fsec"><h3>${esc(f.label)}</h3></div>`;
   let out;
+  if (f.type === 'select' && /status/i.test(f.label) && v) return `<div class="answer"><div class="q">${esc(f.label)}</div><div class="a">${statusChip(v)}</div></div>`;
   if (f.type === 'checkboxes') out = (v || []).length ? v.map(esc).join(', ') : '';
   else if (f.type === 'yesno') out = v === 'yes' ? 'Yes' : v === 'no' ? 'No' : '';
-  else if (f.type === 'rating') out = v ? '★'.repeat(Number(v)) + '☆'.repeat(5 - Number(v)) + ` (${v}/5)` : '';
+  else if (f.type === 'rating') out = v ? `${esc(v)} / 5` : '';
   else if (f.type === 'date') out = v ? esc(fmtDate(v)) : '';
   else out = mentionHtml(v);
-  return `<div class="answer"><div class="q">${esc(f.label)}</div><div class="a">${out || '<span class="muted">—</span>'}</div></div>`;
+  if (!out) return `<div class="answer empty-ans unanswered"><div class="q">${esc(f.label)}</div><div class="a">Not answered</div></div>`;
+  return `<div class="answer"><div class="q">${esc(f.label)}</div><div class="a">${out}</div></div>`;
 }
 function summary(r) {
   const f = r.fields.find((x) => ['text', 'textarea'].includes(x.type) && r.data[x.id]) || r.fields[0];
@@ -291,9 +374,7 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
-const statusBadge = (s) => /attention/i.test(s)
-  ? `<span class="badge warn">⚠ ${esc(s)}</span>`
-  : `<span class="badge bad">⛔ ${esc(s)}</span>`;
+const statusBadge = (s) => statusChip(s);
 
 function weekChart(week) {
   // single series: share of people who submitted, per day (0-100%)
@@ -328,36 +409,46 @@ function bindChart() {
     col.onmouseleave = () => (tip.hidden = true); col.onblur = () => (tip.hidden = true);
   });
 }
+// the submission ring in the dashboard's headline card
+function ring(p) {
+  const r = 42, c = 2 * Math.PI * r, on = (c * Math.min(p, 100)) / 100;
+  return `<svg class="ring" width="104" height="104" viewBox="0 0 104 104" role="img" aria-label="${p} percent submitted">
+    <circle class="track" cx="52" cy="52" r="${r}" fill="none" stroke-width="12"></circle>
+    <circle class="val" cx="52" cy="52" r="${r}" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="${on.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 52 52)"></circle>
+    <text x="52" y="59" text-anchor="middle" font-size="22" font-weight="800" fill="#fff" font-family="Plus Jakarta Sans, system-ui, sans-serif">${p}%</text></svg>`;
+}
 
-// red alert panel: work waiting on the person looking at the dashboard
-function pendingPanel(p) {
+// work waiting on the person looking at the dashboard
+function pendingPanel(p, { skipReport = false } = {}) {
   if (!p) return '';
-  if (!p.count) {
-    return `<div class="panel pend clear"><b>✓ Nothing is pending on you.</b>
-      <span class="small muted">When someone @tags you on a pending task, it shows up here.</span></div>`;
+  const items = skipReport ? p.items.filter((i) => i.kind !== 'report') : p.items;
+  const count = skipReport ? p.count - (p.items.length - items.length) : p.count;
+  if (!count) {
+    return `<div class="panel pend clear"><span class="ok-mark">${icon('check', 'sm')}</span><b>Nothing is pending on you.</b>
+      <span class="small muted">When someone @tags you on a task, it shows up here.</span></div>`;
   }
   const groups = [
-    ['report', '⛔ Your daily report'],
-    ['mention', '📌 Pending on you: tagged by others'],
-    ['self', '🔁 Your own tasks: you tagged yourself'],
+    ['report', 'Your daily report'],
+    ['mention', 'Tagged by others'],
+    ['self', 'Your own tasks'],
   ];
   const itemHtml = (it) => (it.kind === 'report'
-    ? `<div class="pend-item"><div class="pend-body"><b>Today's report isn't submitted yet.</b>
-         <div class="small muted">Submit it before the end of the day.</div></div>
-         <div class="pend-actions"><a class="btn sm" href="#/my">Submit now →</a></div></div>`
+    ? `<div class="pend-item mine-report"><div class="pend-body"><div><b>Today's report isn't submitted yet.</b>
+         <div class="small muted">Submit it before the end of the day.</div></div></div>
+         <div class="pend-actions"><a class="btn sm" href="#/my">Submit now ${icon('right', 'sm')}</a></div></div>`
     : `<div class="pend-item">
-         <div class="pend-body"><div class="pend-text">${mentionHtml(it.text)}</div>
+         <div class="pend-body">${avatar(it.kind === 'self' ? S.user.name : it.from, 'sm')}<div><div class="pend-text">${mentionHtml(it.text)}</div>
            <div class="small muted">${it.kind === 'self' ? `From your report on ${fmtDate(it.date)}`
-             : `${esc(it.from)} ${roleBadge(it.from_role)} · ${esc(it.dept)}${allCompanies() ? ' · ' + esc(it.company) : ''} · ${fmtDate(it.date)}`} · <i>${esc(it.field)}</i></div></div>
+             : `${esc(it.from)} · ${esc(it.dept)}${allCompanies() ? ' · ' + esc(it.company) : ''} · ${fmtDate(it.date)}`} · <i>${esc(it.field)}</i></div></div></div>
          <div class="pend-actions">${it.can_open ? `<a class="btn ghost sm" href="#/report/${it.report_id}">Open</a>` : ''}
-           <button type="button" class="sm done-btn" data-r="${it.report_id}" data-f="${esc(it.field_id)}">✓ Done</button></div>
+           <button type="button" class="sm done-btn" data-r="${it.report_id}" data-f="${esc(it.field_id)}">${icon('check', 'sm')} Done</button></div>
        </div>`);
   return `<div class="panel pend">
-    <div class="panel-head"><h2><span class="alert-dot" aria-hidden="true">!</span> Pending on you <span class="count-badge">${p.count}</span></h2>
-      <span class="small muted">tasks you were @tagged on, last 14 days · mark done when handled</span></div>
+    <div class="panel-head"><h2><span class="alert-dot" aria-hidden="true"></span> Pending on you <span class="count-badge">${count}</span></h2>
+      <span class="small muted">tasks you were @tagged on in the last 14 days</span></div>
     ${groups.map(([k, label]) => {
-      const list = p.items.filter((i) => i.kind === k);
-      return list.length ? `<div class="pend-group"><div class="pend-label">${label} <span class="small muted">(${list.length})</span></div>${list.map(itemHtml).join('')}</div>` : '';
+      const list = items.filter((i) => i.kind === k);
+      return list.length ? `<div class="pend-group"><div class="pend-label">${label} (${list.length})</div>${list.map(itemHtml).join('')}</div>` : '';
     }).join('')}
     ${p.more ? `<p class="small muted">+ ${p.more} more older items</p>` : ''}
   </div>`;
@@ -365,11 +456,9 @@ function pendingPanel(p) {
 function statusOverview(list, dayWord) {
   if (!list || !list.length) return `<p class="muted small">No reports ${dayWord} yet.</p>`;
   const total = list.reduce((a, s) => a + s.n, 0);
-  const kind = (s) => (/off track|blocked|behind/i.test(s) ? ['⛔', 'bad'] : /attention/i.test(s) ? ['⚠', 'warn'] : /no status/i.test(s) ? ['–', 'grey'] : ['✓', 'ok']);
   return list.map(({ status, n }) => {
-    const [icon, cls] = kind(status);
-    return `<div class="srow"><span class="badge ${cls}">${icon} ${esc(status)}</span>
-      <div class="bar s-${cls}"><i style="width:${pct(n, total)}%"></i></div><b>${n}</b></div>`;
+    const cls = statusTone(status);
+    return `<div class="srow">${statusChip(status)}<div class="bar s-${cls}"><i style="width:${pct(n, total)}%"></i></div><b>${n}</b></div>`;
   }).join('');
 }
 
@@ -381,64 +470,76 @@ async function viewDashboard() {
   const dayWord = isToday ? 'today' : `on ${fmtDate(d.date)}`;
   const first = esc(String(S.user.name).split(' ')[0]);
 
-  // my report banner (everyone except Super Admin). Today's missing report is shown in the red panel instead.
+  // my own report for the day (everyone except Super Admin)
   let me = '';
   if (d.me) {
-    // same-day rule: only today's report can be added or edited
-    me = d.me.submitted
-      ? `<div class="banner done"><div><b>✓ Your report for ${isToday ? 'today' : fmtDate(d.date)} is submitted.</b><div class="small muted">${isToday ? 'Thanks! You can still edit it until the end of today.' : 'Past reports are locked.'}</div></div>
-          <div class="actions"><a class="btn ghost sm" href="#/report/${d.me.report_id}">View</a>${isToday ? `<a class="btn sm" href="#/my">Edit</a>` : ''}</div></div>`
-      : isToday ? ''
-      : `<div class="banner missed"><div><b>No report was submitted for ${fmtDate(d.date)}.</b><div class="small muted">Reports can only be submitted on the same day.</div></div></div>`;
+    if (isToday) {
+      const draft = readDraft(d.date);
+      const hasDraft = !d.me.submitted && draft && Object.values(draft.data || {}).some(hasValue);
+      me = d.me.submitted
+        ? `<div class="today-card"><div class="tc-body"><span class="pill ok">Submitted</span><h2>Today's report is in. Thank you!</h2>
+             <div class="small">You can still edit it until midnight.</div></div>
+             <div class="actions"><a class="btn light" href="#/my">${icon('edit', 'sm')} Edit report</a><a class="btn ghost" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4)" href="#/report/${d.me.report_id}">View</a></div></div>`
+        : `<div class="today-card"><div class="tc-body"><span class="pill">Not submitted</span><h2>${hasDraft ? 'You have an unsent draft' : 'Time for today\'s report'}</h2>
+             <div class="small">Submit by midnight. Reports can only be sent on the same day.</div></div>
+             <a class="btn light" href="#/my">${hasDraft ? 'Continue report' : 'Start report'} ${icon('right', 'sm')}</a></div>`;
+    } else {
+      me = d.me.submitted
+        ? `<div class="banner done"><div><b>Your report for ${fmtDate(d.date)} was submitted.</b><div class="small muted">Past reports are locked.</div></div>
+            <a class="btn ghost sm" href="#/report/${d.me.report_id}">View</a></div>`
+        : `<div class="banner missed"><div><b>No report was submitted for ${fmtDate(d.date)}.</b><div class="small muted">Reports can only be submitted on the same day.</div></div></div>`;
+    }
   }
 
   // quick actions
   const qa = [];
-  if (isSuper()) qa.push('<a class="btn ghost sm" href="#/admin/companies">+ Company</a>', '<a class="btn ghost sm" href="#/admin/dept/new">+ Department</a>', '<a class="btn ghost sm" href="#/admin/users">+ Team member</a>');
-  if (role() === 'management') qa.push(`<a class="btn ghost sm" href="/api/companies/${S.user.company_id}/export.pdf?from=${d.date}&to=${d.date}" download>⬇ Company PDF</a>`);
-  if (role() === 'hr') qa.push('<a class="btn ghost sm" href="#/admin/users">+ Team member</a>');
-  if (role() === 'team_lead') qa.push(`<a class="btn ghost sm" href="/api/departments/${S.user.department_id}/export.pdf?from=${d.date}&to=${d.date}" download>⬇ Team PDF</a>`);
-  if (d.canSeeOthers) qa.push(`<a class="btn ghost sm" href="${reportsHash()}">Browse reports</a>`);
+  if (isSuper()) qa.push(`<a class="btn ghost sm" href="#/admin/users">${icon('plus', 'sm')} Team member</a>`, `<a class="btn ghost sm" href="#/admin/dept/new">${icon('plus', 'sm')} Department</a>`);
+  if (role() === 'management') qa.push(`<a class="btn ghost sm" href="/api/companies/${S.user.company_id}/export.pdf?from=${d.date}&to=${d.date}" download>${icon('download', 'sm')} Company PDF</a>`);
+  if (role() === 'hr') qa.push(`<a class="btn ghost sm" href="#/admin/users">${icon('plus', 'sm')} Team member</a>`);
+  if (role() === 'team_lead') qa.push(`<a class="btn ghost sm" href="/api/departments/${S.user.department_id}/export.pdf?from=${d.date}&to=${d.date}" download>${icon('download', 'sm')} Team PDF</a>`);
+  if (d.canSeeOthers) qa.push(`<a class="btn sm" href="/api/reports.pdf?from=${d.date}&to=${d.date}" download>${icon('download', 'sm')} ${isToday ? 'Today\'s' : 'Day'} PDF</a>`);
 
   let body = '';
   if (d.canSeeOthers) {
-    const t = d.totals; const missing = d.missing.length;
-    const weekAvg = pct(d.week.reduce((a, w) => a + w.submitted, 0), d.week.reduce((a, w) => a + w.people, 0));
+    const t = d.totals; const missing = d.missing.length; const p = pct(t.submitted, t.people);
     const kpis = `<div class="kpis">
-      <div class="kpi"><div class="kpi-label">Submitted ${dayWord}</div><div class="kpi-num">${t.submitted}<span>/ ${t.people}</span></div>
-        <div class="bar"><i style="width:${pct(t.submitted, t.people)}%"></i></div><div class="small muted">${pct(t.submitted, t.people)}% of people</div></div>
-      <div class="kpi"><div class="kpi-label">Still to submit</div><div class="kpi-num">${missing}</div><div class="small muted">${missing ? 'see the list below' : 'everyone is done 🎉'}</div></div>
-      <div class="kpi"><div class="kpi-label">Need attention</div><div class="kpi-num">${d.attention.length}</div><div class="small muted">reports flagged by their status</div></div>
-      <div class="kpi"><div class="kpi-label">7-day average</div><div class="kpi-num">${weekAvg}<span>%</span></div><div class="small muted">submission rate</div></div>
-      <div class="kpi ${d.pending.count ? 'kpi-alert' : ''}"><div class="kpi-label">${d.pending.count ? '<span class="alert-dot sm">!</span> ' : ''}Pending on you</div><div class="kpi-num">${d.pending.count}</div><div class="small muted">${d.pending.count ? 'see the red panel above' : 'all clear ✓'}</div></div>
+      <div class="kpi hero">${ring(p)}<div><div class="kpi-label">Submitted ${dayWord}</div>
+        <div class="kpi-num">${t.submitted}<span>of ${t.people} people</span></div>
+        <div class="small">${missing ? `${missing} still to submit${isToday ? ' · deadline midnight' : ''}` : 'Everyone has submitted'}</div></div></div>
+      <div class="kpi ${d.attention.length ? 'kpi-alert' : ''}"><div class="kpi-label"><span class="dot" style="background:var(--danger-dot)"></span>Needs attention</div>
+        <div class="kpi-num">${d.attention.length}</div><div class="small muted">flagged by their status</div></div>
+      <div class="kpi ${d.pending.count ? 'kpi-alert' : ''}"><div class="kpi-label"><span class="dot" style="background:var(--accent-btn)"></span>Pending on you</div>
+        <div class="kpi-num">${d.pending.count}</div><div class="small muted">${d.pending.count ? 'see the list above' : 'all clear'}</div></div>
     </div>`;
     const groups = d.groups.length ? d.groups.map((g) => `
       <a class="grow" href="${g.type === 'company' ? `#/company/${g.id}?date=${d.date}` : `#/dept/${g.id}?from=${d.date}&to=${d.date}`}">
-        <div class="grow-head"><b>${esc(g.name)}</b><span class="small muted">${g.submitted}/${g.people} · ${pct(g.submitted, g.people)}%</span></div>
-        <div class="bar"><i style="width:${pct(g.submitted, g.people)}%"></i></div>
+        ${avatar(g.name, 'sq')}
+        <div class="g-body"><div class="grow-head"><span>${esc(g.name)}</span><span class="small muted">${g.submitted} of ${g.people}</span></div>
+        <div class="bar"><i style="width:${pct(g.submitted, g.people)}%"></i></div></div>
       </a>`).join('') : '<div class="empty">Nothing to show yet.</div>';
     const attention = d.attention.length ? d.attention.map((a) => `
-      <a class="feed-item" href="#/report/${a.id}">
-        <div class="feed-top"><b>${esc(a.user_name)}</b>${statusBadge(a.status)}</div>
+      <a class="feed-item flag" href="#/report/${a.id}">${avatar(a.user_name)}
+        <div class="f-body"><div class="feed-top"><b>${esc(a.user_name)}</b>${statusChip(a.status)}</div>
         <div class="small muted">${esc(a.department_name)}${allCompanies() ? ' · ' + esc(a.company_name) : ''}</div>
-        ${a.summary ? `<div class="small feed-text">${mentionHtml(a.summary)}</div>` : ''}
-      </a>`).join('') : `<p class="muted small">No report ${dayWord} is marked "Needs Attention", "Off Track", "Blocked" or "Behind Target". 👍</p>`;
+        ${a.summary ? `<div class="small feed-text">${mentionHtml(a.summary)}</div>` : ''}</div>
+      </a>`).join('') : `<p class="muted small">No report ${dayWord} is marked "Needs Attention", "Off Track", "Blocked" or "Behind Target".</p>`;
     const byDept = {};
     d.missing.forEach((m) => { const k = allCompanies() ? `${m.company} · ${m.dept}` : m.dept; (byDept[k] ||= []).push(m); });
     const missingHtml = missing ? Object.entries(byDept).map(([k, list]) => `
       <div class="miss-group"><div class="small muted">${esc(k)}</div>
-        <div class="chips">${list.map((m) => `<span class="chip">${esc(m.name)}</span>`).join('')}</div></div>`).join('')
-      : `<p class="muted small">Everyone has submitted ${dayWord}. 🎉</p>`;
+        <div class="people-list">${list.map((m) => `<div class="person">${avatar(m.name, 'sm soft')}<b>${esc(m.name)}</b></div>`).join('')}</div></div>`).join('')
+      : `<p class="muted small">Everyone has submitted ${dayWord}.</p>`;
+    const daysWithData = d.week.filter((w) => w.submitted).length;
 
     body = `${kpis}
       <div class="dash-grid">
         <div>
-          <div class="panel"><div class="panel-head"><h2>${d.groupType === 'company' ? 'Companies' : 'Departments'} ${dayWord}</h2><span class="small muted">click to open</span></div>${groups}</div>
-          <div class="panel"><div class="panel-head"><h2>How the day went</h2><span class="small muted">status people picked ${dayWord}</span></div>${statusOverview(d.statusCounts, dayWord)}</div>
-          <div class="panel"><div class="panel-head"><h2>Last 7 days</h2><span class="small muted">share of people who submitted</span></div>${weekChart(d.week)}</div>
+          <div class="panel"><div class="panel-head"><h2>${d.groupType === 'company' ? 'Companies' : 'Departments'} ${dayWord}</h2>${allCompanies() ? '<a class="small" href="#/">All companies</a>' : ''}</div>${groups}</div>
+          <div class="panel"><div class="panel-head"><h2>How the day went</h2><span class="small muted">status people picked</span></div>${statusOverview(d.statusCounts, dayWord)}</div>
+          ${daysWithData >= 2 ? `<div class="panel"><div class="panel-head"><h2>Last 7 days</h2><span class="small muted">share of people who submitted</span></div>${weekChart(d.week)}</div>` : ''}
         </div>
         <div>
-          <div class="panel"><div class="panel-head"><h2>⚠ Needs attention</h2></div>${attention}</div>
+          <div class="panel"><div class="panel-head"><h2>Needs attention</h2></div>${attention}</div>
           <div class="panel"><div class="panel-head"><h2>Not submitted yet</h2><span class="small muted">${missing} ${missing === 1 ? 'person' : 'people'}</span></div><div class="miss ${missing > 12 ? 'collapsed' : ''}">${missingHtml}</div>
             ${missing > 12 ? '<button class="ghost sm" id="showAll" type="button">Show everyone</button>' : ''}</div>
         </div>
@@ -447,30 +548,30 @@ async function viewDashboard() {
     body = `<div class="kpis">
       <div class="kpi"><div class="kpi-label">Daily streak</div><div class="kpi-num">${d.me.streak}<span>day${d.me.streak === 1 ? '' : 's'}</span></div><div class="small muted">reports in a row</div></div>
       <div class="kpi"><div class="kpi-label">This month</div><div class="kpi-num">${d.me.month}</div><div class="small muted">reports submitted</div></div>
-      <div class="kpi ${d.pending.count ? 'kpi-alert' : ''}"><div class="kpi-label">${d.pending.count ? '<span class="alert-dot sm">!</span> ' : ''}Pending on you</div><div class="kpi-num">${d.pending.count}</div><div class="small muted">${d.pending.count ? 'see the red panel above' : 'all clear ✓'}</div></div>
     </div>`;
   }
 
   const recent = d.recent.length ? d.recent.map((r) => `
-    <a class="feed-item row" href="#/report/${r.id}">
-      <div><b>${esc(r.user_name)}</b> <span class="small muted">${esc(r.department_name)}${allCompanies() ? ' · ' + esc(r.company_name) : ''}</span></div>
-      <div class="small muted">${fmtDate(r.report_date)}</div>
+    <a class="feed-item row" href="#/report/${r.id}">${avatar(r.user_name, 'sm')}
+      <div class="f-body"><b>${esc(r.user_name)}</b> <span class="small muted">${r.user_designation ? esc(r.user_designation) + ' · ' : ''}${esc(r.department_name)}${allCompanies() ? ' · ' + esc(r.company_name) : ''}</span></div>
+      ${statusChip(r.status)}<span class="small muted" style="white-space:nowrap">${fmtDate(r.report_date)}</span>
     </a>`).join('') : '<p class="muted small">No reports yet.</p>';
 
   shell(`
     <div class="page-head">
-      <div><h1>${greeting()}, ${first} 👋</h1>
-        <div class="muted">${fmtDate(d.date)}${isToday ? ' · today' : ''}${S.user.company_name ? ' · ' + esc(S.user.company_name) : ''}</div></div>
+      <div><div class="sub">${fmtDate(d.date)}${isToday ? ' · today' : ''}${S.user.company_name ? ' · ' + esc(S.user.company_name) : ''}</div>
+        <h1>${greeting()}, ${first}</h1></div>
       <div class="actions">${qa.join('')}
-        <label class="f" style="margin:0"><span>Date</span><input type="date" id="d" value="${d.date}" max="${d.today}"></label></div>
+        <label class="f" style="margin:0;width:170px"><span class="sr-only">Date</span><input type="date" id="d" value="${d.date}" max="${d.today}" aria-label="Show another day"></label></div>
     </div>
-    ${pendingPanel(d.pending)}
-    ${me}
+    ${isToday && d.me ? me : ''}
+    ${pendingPanel(d.pending, { skipReport: !!(isToday && d.me) })}
+    ${!isToday && d.me ? me : ''}
     ${body}
-    <div class="panel"><div class="panel-head"><h2>Recent activity</h2>${d.me ? '<a class="small" href="#/my">My reports →</a>' : ''}</div>${recent}</div>
+    <div class="panel"><div class="panel-head"><h2>Latest reports</h2>${d.canSeeOthers ? '<a class="small" href="#/reports">Open Reports</a>' : d.me ? '<a class="small" href="#/my">My reports</a>' : ''}</div>${recent}</div>
   `);
   qs('#d').onchange = (e) => go(`#/dashboard?date=${e.target.value}`);
-  // "✓ Done" asks for a short note on what was done (required) before it's marked done
+  // "Done" asks for a short note on what was done (required) before it's marked done
   qsa('.done-btn').forEach((b) => (b.onclick = () => {
     const item = b.closest('.pend-item');
     if (item.querySelector('.done-form')) return item.querySelector('textarea').focus();
@@ -479,7 +580,7 @@ async function viewDashboard() {
       <label class="f" style="margin:0"><span>What was done? <span class="req">*</span></span>
         <textarea rows="2" required minlength="3" maxlength="1000" placeholder="e.g. Sent the portfolio samples to Emma by email"></textarea></label>
       <div class="err"></div>
-      <div class="actions" style="margin:6px 0 0"><button class="sm">✓ Mark done</button><button type="button" class="ghost sm cancel">Cancel</button></div>
+      <div class="actions" style="margin:8px 0 0"><button class="ok">${icon('check', 'sm')} Mark done</button><button type="button" class="ghost cancel">Cancel</button></div>
     </form>`);
     const form = item.querySelector('.done-form'); const ta = form.querySelector('textarea'); ta.focus();
     form.querySelector('.cancel').onclick = () => { form.remove(); b.style.display = ''; };
@@ -490,7 +591,7 @@ async function viewDashboard() {
       form.querySelector('button').disabled = true;
       try {
         await api('POST', '/api/pending/done', { report_id: Number(b.dataset.r), field_id: b.dataset.f, note });
-        toast('Marked as done ✓'); router();
+        toast('Marked as done'); router();
       } catch (er) { form.querySelector('.err').textContent = er.message; form.querySelector('button').disabled = false; }
     };
   }));
@@ -530,7 +631,7 @@ async function viewReports() {
         <div class="muted">${others ? 'Filter by company, department, person and dates.' : 'Your own reports. Pick the dates to see.'}</div></div>
       <div class="actions">
         ${f.dept ? `<a class="btn ghost sm" href="/api/departments/${f.dept}/export.csv?${new URLSearchParams({ from: f.from, to: f.to, ...(f.user && { user_id: f.user }) })}">Export CSV</a>` : ''}
-        <a class="btn sm" href="/api/reports.pdf?${params}" download>⬇ Download PDF</a>
+        <a class="btn sm" href="/api/reports.pdf?${params}" download>${icon('download', 'sm')} Download PDF</a>
       </div>
     </div>
     <form class="panel filters" id="flt">
@@ -544,20 +645,22 @@ async function viewReports() {
         <button type="button" class="ghost sm" data-r="6">Last 7 days</button>
         <button type="button" class="ghost sm" data-r="29">Last 30 days</button>
         <button type="button" class="ghost sm" data-r="month">This month</button>
-        ${f.company || f.dept || f.user ? '<button type="button" class="ghost sm" id="clear">✕ Clear filters</button>' : ''}
+        ${f.company || f.dept || f.user ? `<button type="button" class="ghost sm" id="clear">${icon('x', 'sm')} Clear filters</button>` : ''}
       </div>
     </form>
     <div class="result-line"><b>${reports.length}</b> report${reports.length === 1 ? '' : 's'}${others ? ` from <b>${people_}</b> ${people_ === 1 ? 'person' : 'people'}` : ''} · ${range}${chosen.length ? ' · ' + chosen.map((c) => `<span class="badge">${esc(c)}</span>`).join(' ') : ''}</div>
     <div class="panel table-wrap" style="padding:0">
       ${reports.length ? `${isSuper() ? `<div class="del-bar"><label class="check"><input type="checkbox" id="selall"> <span>Select all ${reports.length}</span></label>
-          <button type="button" class="ghost sm danger" id="delsel" disabled>🗑 Delete selected</button></div>` : ''}
-        <table><thead><tr>${isSuper() ? '<th style="width:28px"></th>' : ''}<th>Date</th>${others ? '<th>Person</th>' : ''}<th>${multiCompany ? 'Company / Department' : 'Department'}</th><th>Summary</th><th></th></tr></thead><tbody>
-        ${reports.map((r) => `<tr class="click" data-id="${r.id}">${isSuper() ? `<td><input type="checkbox" class="rsel" value="${r.id}" aria-label="Select report"></td>` : ''}<td style="white-space:nowrap">${fmtDate(r.report_date)}</td>
-          ${others ? `<td><b>${esc(r.user_name)}</b> ${roleBadge(r.user_role)}${r.user_designation ? `<div class="small muted">${esc(r.user_designation)}</div>` : ''}</td>` : ''}
+          <button type="button" class="ghost sm danger" id="delsel" disabled>${icon('trash', 'sm')} Delete selected</button></div>` : ''}
+        <div class="table-wrap"><table><thead><tr>${isSuper() ? '<th style="width:28px"></th>' : ''}${others ? '<th>Person</th>' : ''}<th>Date</th><th>${multiCompany ? 'Company / Department' : 'Department'}</th><th>Status</th><th>Summary</th><th></th></tr></thead><tbody>
+        ${reports.map((r) => `<tr class="click" data-id="${r.id}">${isSuper() ? `<td><input type="checkbox" class="rsel" value="${r.id}" aria-label="Select report"></td>` : ''}
+          ${others ? `<td><div class="person-cell">${avatar(r.user_name, 'sm')}<div><b>${esc(r.user_name)}</b>${r.user_designation ? `<div class="small muted">${esc(r.user_designation)}</div>` : ''}</div></div></td>` : ''}
+          <td style="white-space:nowrap">${fmtDate(r.report_date)}</td>
           <td>${multiCompany ? `${esc(r.company_name)}<div class="small muted">${esc(r.department_name)}</div>` : esc(r.department_name)}</td>
+          <td>${statusChip(statusOf(r))}</td>
           <td class="trunc muted">${summary(r)}</td>
-          <td><a class="btn ghost sm" href="/api/reports/${r.id}/pdf" download title="Download this report as PDF">PDF</a></td></tr>`).join('')}
-      </tbody></table>` : `<div class="empty" style="border:0">No reports match these filters.</div>`}
+          <td><a class="btn ghost sm" href="/api/reports/${r.id}/pdf" download title="Download this report as PDF">${icon('download', 'sm')} PDF</a></td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty" style="border:0">No reports match these filters.</div>`}
     </div>
   `);
 
@@ -581,13 +684,14 @@ async function viewReports() {
     apply(r === 'month' ? { from: S.today.slice(0, 8) + '01', to: S.today } : { from: addDays(S.today, -Number(r)), to: S.today });
   }));
   const clear = qs('#clear'); if (clear) clear.onclick = () => apply({ company: '', dept: '', user: '' });
+  rememberReportList(reports.map((r) => r.id));
   qsa('tr.click').forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest('a, input, label') && !e.target.querySelector?.('.rsel')) go(`#/report/${tr.dataset.id}`); }));
   // Super Admin: select reports and delete them
   if (qs('#delsel')) {
     const boxes = qsa('.rsel');
     const sync = () => {
       const n = boxes.filter((b) => b.checked).length;
-      qs('#delsel').disabled = !n; qs('#delsel').textContent = n ? `🗑 Delete ${n} selected` : '🗑 Delete selected';
+      qs('#delsel').disabled = !n; qs('#delsel').innerHTML = `${icon('trash', 'sm')} ${n ? `Delete ${n} selected` : 'Delete selected'}`;
       qs('#selall').checked = n === boxes.length; qs('#selall').indeterminate = n > 0 && n < boxes.length;
     };
     boxes.forEach((b) => (b.onchange = sync));
@@ -619,8 +723,8 @@ async function viewCompanies() {
     </div>
     ${o.companies.length ? `<div class="grid">${o.companies.map((c) => `
       <a class="card" href="#/company/${c.id}?date=${date}">
-        <div class="name">${esc(c.name)}</div>
-        <div class="muted small">${c.departments} department${c.departments === 1 ? '' : 's'}</div>
+        <div class="card-top">${avatar(c.name, 'sq')}<div><div class="name">${esc(c.name)}</div>
+        <div class="muted small">${c.departments} department${c.departments === 1 ? '' : 's'}</div></div></div>
         ${progress(c.submitted, c.members)}
       </a>`).join('')}</div>`
       : `<div class="empty">No companies yet.${isSuper() ? ' <a href="#/admin/companies">Add the first one</a>.' : ''}</div>`}
@@ -646,8 +750,8 @@ async function viewCompany(id) {
     </div>
     ${c.departments.length ? `<div class="grid">${c.departments.map((d) => `
       <a class="card" href="#/dept/${d.id}?from=${date}&to=${date}">
-        <div class="name">${esc(d.name)}</div>
-        <div class="muted small">${esc(d.description || `${d.field_count} question form`)}</div>
+        <div class="card-top">${avatar(d.name, 'sq')}<div><div class="name">${esc(d.name)}</div>
+        <div class="muted small">${esc(d.description || `${d.field_count} question form`)}</div></div></div>
         ${progress(d.submitted, d.members)}
         <div class="small muted">${d.total_reports} reports total</div>
       </a>`).join('')}</div>`
@@ -689,12 +793,13 @@ async function viewDept(id) {
       <button type="button" class="ghost" id="last7">Last 7 days</button>
     </form></div>
     ${missing.length ? `<div class="panel"><h3>Not submitted yet (${missing.length})</h3>
-      ${missing.map((m) => `<span class="badge warn" style="margin:2px">${esc(m.name)}</span>`).join(' ')}</div>` : ''}
+      <div class="chips">${missing.map((m) => `<span class="chip">${esc(m.name)}</span>`).join('')}</div></div>` : ''}
     <div class="panel" style="padding:0">
-      ${reports.length ? `<table><thead><tr><th>Date</th><th>Member</th><th>Summary</th><th>Last updated</th></tr></thead><tbody>
-        ${reports.map((r) => `<tr class="click" data-id="${r.id}"><td>${fmtDate(r.report_date)}</td><td><b>${esc(r.user_name)}</b> ${roleBadge(r.user_role)}</td>
+      ${reports.length ? `<div class="table-wrap"><table><thead><tr><th>Member</th><th>Date</th><th>Status</th><th>Summary</th><th>Last updated</th></tr></thead><tbody>
+        ${reports.map((r) => `<tr class="click" data-id="${r.id}"><td><div class="person-cell">${avatar(r.user_name, 'sm')}<div><b>${esc(r.user_name)}</b>${r.user_designation ? `<div class="small muted">${esc(r.user_designation)}</div>` : ''}</div></div></td>
+          <td style="white-space:nowrap">${fmtDate(r.report_date)}</td><td>${statusChip(statusOf(r))}</td>
           <td class="trunc muted">${summary(r)}</td><td class="small muted">${fmtTime(r.updated_at)}</td></tr>`).join('')}
-      </tbody></table>` : `<div class="empty" style="border:0">No reports for this period.</div>`}
+      </tbody></table></div>` : `<div class="empty" style="border:0">No reports for this period.</div>`}
     </div>
   `);
   qs('#filt').onsubmit = (e) => {
@@ -704,39 +809,99 @@ async function viewDept(id) {
   };
   qs('#today').onclick = () => go(`#/dept/${id}?from=${S.today}&to=${S.today}${uid ? `&user=${uid}` : ''}`);
   qs('#last7').onclick = () => go(`#/dept/${id}?from=${addDays(S.today, -6)}&to=${S.today}${uid ? `&user=${uid}` : ''}`);
+  rememberReportList(reports.map((r) => r.id));
   qsa('tr.click').forEach((tr) => (tr.onclick = () => go(`#/report/${tr.dataset.id}`)));
 }
 
 // ---------- 4. Report ----------
+// the list the viewer came from (Reports page, a department), for previous / next
+const rememberReportList = (ids) => { try { sessionStorage.setItem('reportNav', JSON.stringify(ids)); } catch (e) { /* not remembered */ } };
+const reportList = () => { try { return JSON.parse(sessionStorage.getItem('reportNav') || '[]'); } catch (e) { return []; } };
+
 async function viewReport(id) {
   const r = await api('GET', `/api/reports/${id}`);
   const mine = r.user_id === S.user.id;
+  const sf = statusField(r.fields); const status = sf ? r.data[sf.id] : '';
+  const shortF = r.fields.find((f) => /in short/i.test(f.label) && hasValue(r.data[f.id]));
+  const numF = r.fields.filter((f) => f.type === 'number' && hasValue(r.data[f.id]));
+  const lifted = new Set([sf && sf.id, shortF && shortF.id, ...numF.map((f) => f.id)].filter(Boolean));
+  // group the rest by section; answers left empty are hidden until "show unanswered"
+  const groups = []; let g = { title: '', items: [] }; const secOf = {};
+  for (const f of r.fields) {
+    if (f.type === 'section') { g = { title: f.label, items: [] }; groups.push(g); continue; }
+    if (!groups.length) groups.push(g);
+    secOf[f.id] = g.title.replace(/^\s*\d+[.)]\s*/, '');
+    if (!lifted.has(f.id)) g.items.push(f);
+  }
+  const questions = r.fields.filter((f) => f.type !== 'section');
+  const answered = questions.filter((f) => hasValue(r.data[f.id])).length;
+  const unanswered = questions.length - answered;
+  const doneFor = (f) => (r.done || []).filter((d) => d.field_id === f.id).map((d) => `<div class="done-note"><span class="ok-mark">${icon('check', 'sm')}</span><div>
+      <div class="small"><b>Done by ${esc(d.name)}</b>${d.designation ? ` <span class="muted">· ${esc(d.designation)}</span>` : ''} <span class="muted">· ${fmtTime(d.done_at)}</span></div>
+      ${d.note ? `<div class="done-note-text">${esc(d.note)}</div>` : '<div class="small muted">No note (marked done before notes were required).</div>'}</div></div>`).join('');
+  const blocks = groups.map((grp) => {
+    if (!grp.items.length && grp.title) return '';
+    const any = grp.items.some((f) => hasValue(r.data[f.id]));
+    return `${grp.title ? `<div class="fsec ${any ? '' : 'unanswered'}"><h3>${esc(grp.title)}</h3></div>` : ''}
+      ${grp.items.map((f) => showAnswer(f, r.data[f.id]) + doneFor(f)).join('')}`;
+  }).join('');
+  const list = reportList(); const at = list.indexOf(Number(id));
+  const prev = at > 0 ? list[at - 1] : null, next = at >= 0 && at < list.length - 1 ? list[at + 1] : null;
+  const navBtn = (to, ic, label) => (to ? `<a class="btn ghost sm icon" href="#/report/${to}" aria-label="${label}" title="${label}">${icon(ic, 'sm')}</a>`
+    : `<button type="button" class="ghost sm icon" disabled aria-label="${label}">${icon(ic, 'sm')}</button>`);
+
   shell(`
-    <div class="page-head">
-      <div>${trail({ company: { id: r.company_id, name: r.company_name }, dept: { id: r.department_id, company_id: r.company_id, name: r.department_name }, last: `${r.user_name} · ${r.report_date}` })}
-        <h1>${esc(r.user_name)} ${roleBadge(r.user_role)}</h1>
-        <div class="muted">${r.user_designation ? `<b class="designation">${esc(r.user_designation)}</b> · ` : ''}${esc(r.company_name)} · ${esc(r.department_name)} · Daily report for ${fmtDate(r.report_date)}</div></div>
+    <div class="page-head" style="align-items:center">
+      <div>${trail({ company: { id: r.company_id, name: r.company_name }, dept: { id: r.department_id, company_id: r.company_id, name: r.department_name }, last: r.user_name })}</div>
+      ${at >= 0 ? `<div class="report-nav">${navBtn(prev, 'left', 'Previous report')}${navBtn(next, 'right', 'Next report')}</div>` : ''}
+    </div>
+    <div class="panel report-head">
+      ${avatar(r.user_name, 'lg')}
+      <div class="who"><h1>${esc(r.user_name)} ${statusChip(status)}</h1>
+        <div class="muted">${r.user_designation ? `<span class="designation">${esc(r.user_designation)}</span> · ` : ''}${ROLE_LABEL[r.user_role] || ''} · ${esc(r.company_name)} · ${esc(r.department_name)}</div>
+        <div><b>${fmtDate(r.report_date)}</b> <span class="muted small">· sent ${fmtTime(r.created_at)}${r.updated_at !== r.created_at ? ` · edited ${fmtTime(r.updated_at)}` : ''}</span></div></div>
       <div class="actions">
-        ${mine && r.report_date === S.today ? `<a class="btn ghost sm" href="#/my">Edit my report</a>` : ''}
-        <a class="btn sm" href="/api/reports/${r.id}/pdf" download>Download PDF</a>
-        ${isSuper() ? '<button type="button" class="ghost sm danger" id="rdel">🗑 Delete report</button>' : ''}
+        ${mine && r.report_date === S.today ? `<a class="btn ghost" href="#/my">${icon('edit', 'sm')} Edit</a>` : ''}
+        <a class="btn" href="/api/reports/${r.id}/pdf" download>${icon('download', 'sm')} PDF</a>
+        ${isSuper() ? `<button type="button" class="danger icon" id="rdel" aria-label="Delete report" title="Delete report">${icon('trash', 'sm')}</button>` : ''}
       </div>
     </div>
-    <div class="panel">
-      ${r.fields.map((f) => showAnswer(f, r.data[f.id]) + (r.done || []).filter((d) => d.field_id === f.id).map((d) => `<div class="done-note">
-        <div class="small"><b>✓ Done by ${esc(d.name)}</b>${d.designation ? ` <span class="muted">· ${esc(d.designation)}</span>` : ''} <span class="muted">· ${fmtTime(d.done_at)}</span></div>
-        ${d.note ? `<div class="done-note-text">${esc(d.note)}</div>` : '<div class="small muted">No note (marked done before notes were required).</div>'}</div>`).join('')).join('')}
-      <p class="small muted" style="margin:14px 0 0">Submitted ${fmtTime(r.created_at)}${r.updated_at !== r.created_at ? ` · last edited ${fmtTime(r.updated_at)}` : ''}</p>
+    ${shortF ? `<div class="panel"><div class="eyebrow">In short</div><p class="in-short">${mentionHtml(r.data[shortF.id])}</p></div>` : ''}
+    ${numF.length ? `<div class="tiles">${numF.map((f) => `<div class="tile"><div class="t-label">${esc(f.label)}</div><div class="t-value">${esc(r.data[f.id])}</div>${secOf[f.id] ? `<div class="t-group">${esc(secOf[f.id])}</div>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="panel report-body" id="rb">
+      <div class="answered-bar"><div class="small muted"><b style="color:var(--heading)">${answered} of ${questions.length}</b> questions answered</div>
+        ${unanswered ? `<label class="check" style="margin:0"><input type="checkbox" id="showUn"> <span>Show the ${unanswered} unanswered</span></label>` : ''}</div>
+      ${blocks}
     </div>
   `);
+  const su = qs('#showUn'); if (su) su.onchange = () => qs('#rb').classList.toggle('show-all', su.checked);
   if (qs('#rdel')) qs('#rdel').onclick = async () => {
     if (!confirm(`Delete ${r.user_name}'s report for ${fmtDate(r.report_date)}?\n\nThis can't be undone.${r.report_date === S.today ? ' They will be able to submit today\'s report again.' : ''}`)) return;
     try { await api('DELETE', `/api/reports/${r.id}`); toast('Report deleted'); history.length > 1 ? history.back() : go(reportsHash()); }
-    catch (er) { toast(er.message); }
+    catch (er) { toast(er.message, true); }
   };
 }
 
-// ---------- My daily report ----------
+// ---------- My daily report: one section per step, auto-saved draft, Submit always in reach ----------
+const draftKey = (date) => `draft:${S.user.id}:${date}`;
+function readDraft(date) { try { return JSON.parse(localStorage.getItem(draftKey(date)) || 'null'); } catch (e) { return null; } }
+function writeDraft(date, data) { try { localStorage.setItem(draftKey(date), JSON.stringify({ at: Date.now(), data })); return true; } catch (e) { return false; } }
+function clearDraft(date) { try { localStorage.removeItem(draftKey(date)); } catch (e) { /* nothing to clear */ } }
+const hasValue = (v) => (Array.isArray(v) ? v.length > 0 : String(v ?? '').trim() !== '');
+// a form becomes one step per section heading (short forms stay on one page)
+function formSteps(fields) {
+  const steps = []; let cur = null;
+  for (const f of fields) {
+    if (f.type === 'section') { cur = { title: f.label.replace(/^\s*\d+[.)]\s*/, ''), help: f.help || '', fields: [] }; steps.push(cur); continue; }
+    if (!cur) { cur = { title: 'Your report', help: '', fields: [] }; steps.push(cur); }
+    cur.fields.push(f);
+  }
+  const real = steps.filter((s) => s.fields.length);
+  const count = real.reduce((a, s) => a + s.fields.length, 0);
+  if (real.length < 2 || count <= 4) return [{ title: 'Your report', help: '', fields: fields.filter((f) => f.type !== 'section'), shown: fields, single: true }];
+  return real.map((s) => ({ ...s, shown: s.fields }));
+}
+
 async function viewMy() {
   if (isSuper()) return go('#/');
   const date = hashQuery().get('date') || S.today;
@@ -745,48 +910,133 @@ async function viewMy() {
   const fields = m.report ? m.report.fields : m.department.fields;
   const isToday = date === S.today; // same-day rule: only today's report can be added or edited
   const status = m.report
-    ? `<span class="badge ok">Submitted</span> <span class="small muted">last saved ${fmtTime(m.report.updated_at)}</span>`
-    : isToday ? `<span class="badge warn">Not submitted</span>` : `<span class="badge grey">No report</span>`;
-  const body = isToday
-    ? `<form class="panel" id="rf">
+    ? `<span class="badge ok">${icon('check', 'sm')} Submitted</span> <span class="small muted">last saved ${fmtTime(m.report.updated_at)}</span>`
+    : isToday ? '<span class="badge warn">Not submitted yet</span>' : '<span class="badge grey">No report</span>';
+  const history = `<div class="panel"><h3>My recent reports</h3>
+    <div class="list">${(m.history || []).map((h) => `<a href="#/my?date=${h.report_date}" class="${h.report_date === date ? 'on' : ''}"><span>${fmtDate(h.report_date)}</span>${icon('check', 'sm')}</a>`).join('') || '<p class="muted small">Nothing yet. Your first report will show up here.</p>'}</div>
+    <label class="f" style="margin:14px 0 0"><span class="small">Look at another day</span><input type="date" id="d" value="${date}" max="${S.today}"></label></div>`;
+  const head = `<div class="page-head"><div>${crumbs([{ label: m.department.company_name }, { label: m.department.name }, { label: 'My report' }])}
+      <h1>My daily report</h1><div class="actions" style="gap:8px">${status}</div></div></div>`;
+
+  // past days are read-only
+  if (!isToday || !fields.length) {
+    shell(`${head}<div class="side-layout">
+      <div class="panel">
         <h2>${esc(m.department.name)} · ${fmtDate(date)}</h2>
-        ${fields.length ? fields.map((f) => renderField(f, m.report ? m.report.data[f.id] : undefined)).join('')
-          : `<div class="empty">Your department doesn't have a report form yet.</div>`}
-        <div class="err" id="err"></div>
-        ${fields.length ? `<div class="actions"><button>${m.report ? 'Update report' : 'Submit report'}</button>
-          ${m.report ? `<a href="#/report/${m.report.id}">View submitted report</a>` : ''}</div>` : ''}
-        <p class="help" style="margin-top:12px">🔒 Reports can only be submitted and edited on the same day.</p>
-      </form>`
-    : `<div class="panel">
-        <h2>${esc(m.department.name)} · ${fmtDate(date)}</h2>
-        <div class="locked-note">🔒 Past reports are locked. Reports can only be submitted and edited on the same day.</div>
-        ${m.report ? m.report.fields.map((f) => showAnswer(f, m.report.data[f.id])).join('')
-          : '<div class="empty">No report was submitted for this day.</div>'}
-        <div class="actions" style="margin-top:12px"><a class="btn sm" href="#/my">Go to today's report →</a></div>
-      </div>`;
-  shell(`
-    <div class="page-head">
-      <div>${crumbs([{ label: m.department.company_name }, { label: m.department.name }, { label: 'My report' }])}
-        <h1>My daily report</h1><div>${status}</div></div>
-      <label class="f" style="margin:0"><span>${isToday ? 'Today' : 'Viewing date'}</span><input type="date" id="d" value="${date}" max="${S.today}"></label>
-    </div>
+        ${!fields.length ? '<div class="empty">Your department doesn\'t have a report form yet.</div>'
+          : `<div class="locked-note">${icon('lock', 'sm')} Past reports are locked. Reports can only be submitted and edited on the same day.</div>
+        ${m.report ? m.report.fields.map((f) => showAnswer(f, m.report.data[f.id])).join('') : '<div class="empty">No report was submitted for this day.</div>'}
+        <div class="actions" style="margin-top:14px"><a class="btn" href="#/my">Go to today's report ${icon('right', 'sm')}</a></div>`}
+      </div>${history}</div>`);
+    qs('#d').onchange = (e) => go(`#/my?date=${e.target.value}`);
+    return;
+  }
+
+  // an unsent draft that is newer than the saved report is restored
+  const draft = readDraft(date);
+  const savedAt = m.report ? sqlMs(m.report.updated_at) : 0;
+  const useDraft = !!(draft && draft.at > savedAt && Object.values(draft.data || {}).some(hasValue));
+  const init = useDraft ? draft.data : (m.report ? m.report.data : {});
+  const steps = formSteps(fields);
+  const total = steps.length;
+  const submitLabel = m.report ? 'Update report' : 'Submit report';
+
+  shell(`${head}
     <div class="side-layout">
-      ${body}
-      <div class="panel"><h3>My recent reports</h3>
-        <div class="list">${(m.history || []).map((h) => `<a href="#/my?date=${h.report_date}" class="${h.report_date === date ? 'on' : ''}"><span>${fmtDate(h.report_date)}</span><span class="badge ok">✓</span></a>`).join('') || '<p class="muted small">Nothing yet — your first report will show up here.</p>'}</div>
+      <form class="panel form-shell" id="rf" novalidate>
+        <div class="form-top">
+          <div class="row1"><div><span class="step-no" id="stepNo"></span> <span class="step-name" id="stepName"></span></div>
+            <span class="draft-state" id="draftState" ${useDraft ? '' : 'hidden'}>${icon('cloud', 'sm')} <span>Draft saved</span></span></div>
+          ${total > 1 ? `<div class="segments" style="--steps:${total}">${steps.map(() => '<i></i>').join('')}</div>` : ''}
+        </div>
+        <div class="form-body">
+          ${useDraft ? `<div class="restored"><span>${icon('cloud', 'sm')} We restored your unsent draft from ${new Date(draft.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.</span>
+            <button type="button" class="ghost sm" id="discard">Discard draft</button></div>` : ''}
+          ${steps.map((st, i) => `<section class="step" data-step="${i}" ${i ? 'hidden' : ''}>
+            ${st.single ? '' : `<h2 class="step-title">${esc(st.title)}</h2>${st.help ? `<p class="step-sub">${esc(st.help)}</p>` : '<div style="height:10px"></div>'}`}
+            ${st.shown.map((f) => renderField(f, init[f.id])).join('')}
+          </section>`).join('')}
+          <div class="err" id="err" role="alert"></div>
+          <p class="help" style="margin:8px 0 0">${icon('lock', 'sm')} Reports can only be submitted and edited on the same day.</p>
+        </div>
+        <div class="form-bar">
+          <button type="button" class="ghost" id="back">${icon('left', 'sm')} Back</button>
+          <button class="grow-btn" id="next"></button>
+        </div>
+      </form>
+      <div>
+        ${total > 1 ? `<div class="panel"><h3>Sections</h3><div class="step-list">${steps.map((st, i) => `<button type="button" data-go="${i}"><span class="n">${i + 1}</span>${esc(st.title)}</button>`).join('')}</div></div>` : ''}
+        ${history}
       </div>
-    </div>
-  `);
-  qs('#d').onchange = (e) => go(`#/my?date=${e.target.value}`);
+    </div>`, { focus: true });
+
   const form = qs('#rf');
-  if (!form) return; // past date: read-only
+  qs('#d').onchange = (e) => go(`#/my?date=${e.target.value}`);
   attachMentions(form);
+  let cur = 0;
+  const all = () => readFields(form, fields);
+  const missingIn = (i, data) => steps[i].fields.filter((f) => f.required && !hasValue(data[f.id]));
+  const paint = () => {
+    const data = all();
+    qsa('.step', form).forEach((el, j) => { el.hidden = j !== cur; });
+    qs('#stepNo').textContent = total > 1 ? `Step ${cur + 1} of ${total}` : (m.report ? 'Update today\'s report' : 'Today\'s report');
+    qs('#stepName').textContent = total > 1 ? `· ${steps[cur].title}` : `· ${m.department.name}`;
+    qsa('.segments i', form).forEach((el, j) => { el.className = j < cur ? 'done' : j === cur ? 'cur' : ''; });
+    qs('#back').hidden = cur === 0;
+    const last = cur === total - 1;
+    qs('#next').innerHTML = last ? `${icon('check', 'sm')} ${submitLabel}` : `Next: ${esc(steps[cur + 1].title)} ${icon('right', 'sm')}`;
+    qsa('[data-go]').forEach((b, j) => {
+      b.classList.toggle('cur', j === cur);
+      b.classList.toggle('filled', j !== cur && steps[j].fields.some((f) => hasValue(data[f.id])));
+    });
+  };
+  const goStep = (i, scroll = true) => {
+    cur = Math.max(0, Math.min(total - 1, i)); qs('#err').textContent = ''; paint();
+    if (scroll) form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const complain = (i, missing) => {
+    goStep(i, false);
+    qs('#err').textContent = `Please answer: ${missing.map((f) => f.label).join(', ')}`;
+    const el = form.elements[`fld_${missing[0].id}`];
+    const first = el && (el.length && !el.tagName ? el[0] : el); if (first && first.focus) first.focus();
+  };
+  qsa('[data-go]').forEach((b) => (b.onclick = () => goStep(Number(b.dataset.go))));
+  qs('#back').onclick = () => goStep(cur - 1);
+  const discard = qs('#discard');
+  if (discard) discard.onclick = () => { if (confirm('Discard your unsent draft?')) { clearDraft(date); router(); } };
+
+  // auto-save a draft while typing (this device only)
+  let saveTimer;
+  const onEdit = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (writeDraft(date, all())) { const s = qs('#draftState'); if (s) { s.hidden = false; qs('span', s).textContent = 'Draft saved'; } }
+      paint();
+    }, 500);
+  };
+  form.addEventListener('input', onEdit);
+  form.addEventListener('change', onEdit);
+
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const btn = qs('button', form); btn.disabled = true;
-    try { await api('POST', '/api/my/report', { date, data: readFields(form, fields) }); toast('Report saved ✓'); router(); }
-    catch (er) { qs('#err').textContent = er.message; btn.disabled = false; }
+    const data = all();
+    if (cur < total - 1) {
+      const miss = missingIn(cur, data);
+      return miss.length ? complain(cur, miss) : goStep(cur + 1);
+    }
+    for (let i = 0; i < total; i++) { const miss = missingIn(i, data); if (miss.length) return complain(i, miss); }
+    const btn = qs('#next'); btn.disabled = true;
+    try {
+      await api('POST', '/api/my/report', { date, data });
+      clearDraft(date); toast(m.report ? 'Report updated' : 'Report submitted'); router();
+    } catch (er) {
+      btn.disabled = false;
+      const i = steps.findIndex((st) => st.fields.some((f) => er.message.includes(`"${f.label}"`)));
+      if (i >= 0) goStep(i, false);
+      qs('#err').textContent = er.message;
+    }
   };
+  paint();
 }
 
 // ---------- Super Admin: companies ----------
@@ -804,7 +1054,7 @@ async function viewAdminCompanies() {
           <td style="text-align:right;white-space:nowrap"><a class="btn ghost sm" href="#/admin/companies?edit=${c.id}">Rename</a>
           <a class="btn ghost sm" href="#/admin/departments?company=${c.id}">Departments</a>
           <a class="btn ghost sm" href="#/company/${c.id}">Reports</a></td></tr>`).join('')}
-        </tbody></table>` : '<div class="empty" style="border:0">No companies yet. Add your first one →</div>'}
+        </tbody></table>` : '<div class="empty" style="border:0">No companies yet. Add your first one.</div>'}
       </div>
       <form class="panel" id="cf">
         <h2>${editing ? `Rename ${esc(editing.name)}` : 'Add company'}</h2>
@@ -875,7 +1125,7 @@ async function viewDeptEditor(id) {
     <div class="two">
       <div>
         <div class="panel">
-          ${formsOnly ? '<div class="locked-note">🔒 You can change this form’s questions. Department name, company and settings are managed by the Super Admin.</div>' : ''}
+          ${formsOnly ? `<div class="locked-note">${icon('lock', 'sm')} You can change this form’s questions. Department name, company and settings are managed by the Super Admin.</div>` : ''}
           <label class="f"><span>Company</span><select id="dc" ${formsOnly ? 'disabled' : ''}>${companies.map((c) => `<option value="${c.id}" ${c.id === d.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
           <label class="f"><span>Department name</span><input type="text" id="dn" value="${esc(d.name)}" placeholder="e.g. Sales" ${formsOnly ? 'disabled' : ''}></label>
           <label class="f"><span>Description (optional)</span><input type="text" id="dd" value="${esc(d.description)}" ${formsOnly ? 'disabled' : ''}></label>
@@ -990,14 +1240,14 @@ async function viewUsers() {
     <div class="page-head"><div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Team members' }])}<h1>Team members</h1>
       <div class="muted">Create logins. What each person can see depends on their role.</div></div>
       <div class="actions" style="margin:0">
-        ${bulk ? '' : `<a class="btn ghost" href="#/admin/users?${cid ? `company=${cid}&` : ''}bulk=1">👥 Bulk add</a>`}
+        ${bulk ? '' : `<a class="btn ghost" href="#/admin/users?${cid ? `company=${cid}&` : ''}bulk=1">${icon('team', 'sm')} Bulk add</a>`}
         <select id="cfilter" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       </div>
     </div>
     <div class="two">
       <div class="panel" style="padding:0">
         ${users.length ? `<div class="tm-filters">
-          <input type="search" id="tq" placeholder="🔍 Search name, email or designation…" value="${esc(TF.q)}">
+          <input type="search" id="tq" placeholder="Search name, email or designation…" value="${esc(TF.q)}">
           <select id="tdept"><option value="">All departments</option>${[...new Set(users.filter((x) => x.department_name).map((x) => x.department_name))].sort().map((n) => `<option ${TF.dept === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
           <select id="trole"><option value="">All roles</option>${[...new Set(users.map((x) => x.role))].map((r) => `<option value="${r}" ${TF.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select>
           <select id="tstat"><option value="">Active & inactive</option><option value="active" ${TF.status === 'active' ? 'selected' : ''}>Active only</option><option value="disabled" ${TF.status === 'disabled' ? 'selected' : ''}>Inactive only</option></select>
@@ -1011,7 +1261,7 @@ async function viewUsers() {
         <div class="muted small" style="margin-bottom:12px">Add people to any company, department and role in one go: every row of the file says where that person goes.</div>
         <div class="bulk-step"><b>1. Download the template</b>
           <div class="help" style="margin:4px 0 8px">Columns: <b>Full name, Email, Designation, Company, Department, Role, Password</b>. The Excel file has dropdowns with your current companies, their departments and the roles.</div>
-          <div class="actions" style="margin:0"><button type="button" class="ghost sm" id="btx">⬇ Excel template</button><button type="button" class="ghost sm" id="btc">⬇ CSV template</button></div>
+          <div class="actions" style="margin:0"><button type="button" class="ghost sm" id="btx">${icon('download', 'sm')} Excel template</button><button type="button" class="ghost sm" id="btc">${icon('download', 'sm')} CSV template</button></div>
         </div>
         <div class="bulk-step"><b>2. Upload your filled file</b>
           <label class="f" style="margin-top:8px"><input type="file" id="bf" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain">
@@ -1046,7 +1296,7 @@ async function viewUsers() {
   `);
   const row = (x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Inactive</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div><div class="small muted"><a href="#/admin/logins?user=${x.id}" class="presence-link">${presenceLine(x)}</a></div></td>
     <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
-    <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ' <span class="badge grey" title="Only you can see this person">🔒 Hidden</span>' : ''}</td>
+    <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ` <span class="badge grey" title="Only you can see this person">${icon('lock', 'sm')} Hidden</span>` : ''}</td>
     <td class="row-actions">${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>${
       x.id === S.user.id ? '' : `<button type="button" class="ghost sm" data-toggle="${x.id}">${x.active ? 'Deactivate' : 'Activate'}</button>`}`}</td></tr>`;
   const renderRows = () => {
@@ -1223,7 +1473,7 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles 
     if (!f) { qs('#bfinfo').textContent = 'Excel (.xlsx) or CSV.'; return; }
     try {
       fileRows = bulkRowsFromTable(await readBulkFile(f));
-      qs('#bfinfo').innerHTML = fileRows.length ? `✅ <b>${fileRows.length}</b> ${fileRows.length === 1 ? 'person' : 'people'} found in ${esc(f.name)}.`
+      qs('#bfinfo').innerHTML = fileRows.length ? `${icon('check', 'sm')} <b>${fileRows.length}</b> ${fileRows.length === 1 ? 'person' : 'people'} found in ${esc(f.name)}.`
         : `No people found in ${esc(f.name)}. Type them on the first sheet, below the header row.`;
       qs('#bpaste').hidden = true;
     } catch (er) { e.target.value = ''; qs('#bpaste').hidden = false; qs('#bfinfo').textContent = 'Excel (.xlsx) or CSV.'; qs('#berr').textContent = er.message || 'Could not read this file.'; }
@@ -1276,7 +1526,7 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles 
         <td class="small">${r.ok ? `<code>${esc(r.password)}</code>` : ''}</td><td>${r.ok ? '<span class="badge ok">Added</span>' : `<span class="badge warn">Not added</span><div class="small">${esc(r.error)}</div>`}</td></tr>`).join('')}
       </tbody></table>
       <div class="help" style="margin:10px 0">Share each password privately; everyone can change theirs after logging in. Passwords are shown only now.</div>
-      <div class="actions">${added.length ? '<button type="button" id="bdl">⬇ Download logins (CSV)</button>' : ''}<a class="btn ghost" href="${back}">Done</a></div>`;
+      <div class="actions">${added.length ? `<button type="button" id="bdl">${icon('download', 'sm')} Download logins (CSV)</button>` : ''}<a class="btn ghost" href="${back}">Done</a></div>`;
     if (added.length) qs('#bdl').onclick = () => {
       const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
       const csv = [['Name', 'Email (login)', 'Password', 'Designation', 'Company', 'Department', 'Role'],
@@ -1331,7 +1581,7 @@ async function viewLogins() {
   shell(`
     <div class="page-head"><div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Login activity' }])}<h1>Login activity</h1>
       <div class="muted">Who is online, who signed in or opened the portal, when, and from which device. Kept for 180 days.</div></div>
-      ${events.length ? '<button type="button" class="ghost" id="lcsv">⬇ Download CSV</button>' : ''}
+      ${events.length ? `<button type="button" class="ghost" id="lcsv">${icon('download', 'sm')} Download CSV</button>` : ''}
     </div>
     <div class="panel tm-filters" style="padding:14px">
       ${sel('lu', [['', 'Everyone'], ...users.map((u) => [u.id, `${u.name}${u.company_name ? ` — ${u.company_name}` : ''}`])], f.user)}
@@ -1357,13 +1607,13 @@ async function viewLogins() {
       </div>
       <div>
         <div class="panel">
-          <h2>🟢 Online now</h2>
+          <h2><span class="online-dot"></span>Online now</h2>
           ${online.length ? online.map((u) => person(u, false)).join('') : '<div class="small muted">Nobody right now.</div>'}
         </div>
         <div class="panel">
           <h2>Not active</h2>
           <div class="small muted" style="margin-bottom:10px">Active accounts with no activity in the ${periodLabel}.</div>
-          ${notActive.length ? notActive.map((u) => person(u, true)).join('') : '<div class="small muted">Everyone was active. 🎉</div>'}
+          ${notActive.length ? notActive.map((u) => person(u, true)).join('') : '<div class="small muted">Everyone was active.</div>'}
         </div>
       </div>
     </div>`);

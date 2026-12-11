@@ -867,7 +867,7 @@ function createApp({ serveStatic = true } = {}) {
       );
     }
     const [recent, pending, people, repRows, companies, days] = await Promise.all(jobs);
-    out.recent = recent.map(reportOut).map((o) => ({ id: o.id, user_name: o.user_name, department_name: o.department_name, company_name: o.company_name, report_date: o.report_date, updated_at: o.updated_at }));
+    out.recent = recent.map(reportOut).map((o) => ({ id: o.id, user_name: o.user_name, user_designation: o.user_designation || '', department_name: o.department_name, company_name: o.company_name, report_date: o.report_date, updated_at: o.updated_at, status: statusOf(o) || '' }));
     out.pending = pending;
 
     if (canSeeOthers) {
