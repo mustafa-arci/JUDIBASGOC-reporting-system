@@ -963,24 +963,17 @@ async function viewUsers() {
       </div>
       ${bulk ? `<div class="panel" id="bulk">
         <h2>Bulk add team members</h2>
-        <div class="bulk-step"><b>1. Get the template</b>
-          <div class="help" style="margin:4px 0 8px">Fill one person per row: Full name, Email, Designation, Department, Password, Role. Only name and email are required.</div>
-          <div class="actions" style="margin:0"><a class="btn ghost sm" href="/downloads/team-members-template.xlsx" download>⬇ Excel template</a><a class="btn ghost sm" href="/downloads/team-members-template.csv" download>⬇ CSV template</a></div>
+        <div class="muted small" style="margin-bottom:12px">Add people to any company, department and role in one go: every row of the file says where that person goes.</div>
+        <div class="bulk-step"><b>1. Download the template</b>
+          <div class="help" style="margin:4px 0 8px">Columns: <b>Full name, Email, Designation, Company, Department, Role, Password</b>. The Excel file has dropdowns with your current companies, their departments and the roles.</div>
+          <div class="actions" style="margin:0"><button type="button" class="ghost sm" id="btx">⬇ Excel template</button><button type="button" class="ghost sm" id="btc">⬇ CSV template</button></div>
         </div>
-        <div class="bulk-step"><b>2. Choose where they go</b>
-          <label class="f" style="margin-top:8px"><span>Company</span><select id="bc">${companies.map((c) => `<option value="${c.id}" ${String(c.id) === (cid || String(companies[0] && companies[0].id)) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-          <label class="f"><span>Default department</span><select id="bd">${deptOptions(cid || (companies[0] && companies[0].id), null)}</select>
-            <div class="help">For rows with an empty Department.</div></label>
-          <label class="f"><span>Default role</span><select id="br">
-            ${roleChoices.filter((r) => !['super_admin', 'observer'].includes(r)).map((r) => `<option value="${r}" ${r === 'employee' ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}
-          </select><div class="help">For rows with an empty Role.</div></label>
-        </div>
-        <div class="bulk-step"><b>3. Upload your filled file</b>
+        <div class="bulk-step"><b>2. Upload your filled file</b>
           <label class="f" style="margin-top:8px"><input type="file" id="bf" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain">
             <div class="help" id="bfinfo">Excel (.xlsx) or CSV.</div></label>
           <details id="bpaste"><summary class="small">Or paste rows instead</summary>
             <textarea id="bt" rows="8" style="margin-top:8px" placeholder="Ali Raza, ali@company.com, Upwork Bidder&#10;Sara Khan, sara@company.com, BD Lead, Business Development, MyPass2026, Team Lead"></textarea>
-            <div class="help">One person per row, in this order: Full name, Email, Designation, Department, Password, Role. You can paste straight from Excel or Google Sheets.</div>
+            <div class="help">One person per row, in this order: Full name, Email, Designation, Company, Department, Role, Password. You can paste straight from Excel or Google Sheets.</div>
           </details>
         </div>
         <div class="err" id="berr"></div>
@@ -1065,13 +1058,13 @@ async function viewUsers() {
 }
 
 // ---------- Team members: bulk add ----------
-// Columns: Full name, Email, Designation, Department, Password, Role. With a header row (as in the
-// templates) columns are matched by their names, so their order doesn't matter.
-const BULK_COLS = ['name', 'email', 'designation', 'dept', 'password', 'role'];
+// Columns: Full name, Email, Designation, Company, Department, Role, Password. With a header row (as in
+// the templates) columns are matched by their names, so their order doesn't matter.
+const BULK_COLS = ['name', 'email', 'designation', 'company', 'dept', 'role', 'password'];
 function bulkColumns(header) {
   const find = (re, taken) => header.findIndex((h, i) => !taken.includes(i) && re.test(h));
   const map = {}; const taken = [];
-  for (const [k, re] of [['email', /mail|login/i], ['password', /pass/i], ['role', /role/i], ['dept', /dep/i], ['designation', /designation|title|position|job/i], ['name', /name/i]]) {
+  for (const [k, re] of [['email', /mail|login/i], ['password', /pass/i], ['role', /role/i], ['company', /compan/i], ['dept', /dep/i], ['designation', /designation|title|position|job/i], ['name', /name/i]]) {
     const i = find(re, taken); if (i >= 0) { map[k] = i; taken.push(i); }
   }
   return map;
@@ -1174,7 +1167,12 @@ function randomPassword() {
 }
 function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles }) {
   let fileRows = null; // rows from the uploaded file (used instead of the paste box)
-  qs('#bc').onchange = (e) => (qs('#bd').innerHTML = deptOptions(e.target.value, null));
+  const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  qs('#btx').onclick = () => save(new Blob([buildTeamTemplate(
+    companies.map((c) => ({ name: c.name, departments: depts.filter((d) => d.company_id === c.id).map((d) => d.name) })),
+    allowedRoles.map((k) => ROLE_LABEL[k]),
+  )], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'team-members-template.xlsx');
+  qs('#btc').onclick = () => save(new Blob([`﻿${TEAM_COLUMNS.join(',')}\r\n`], { type: 'text/csv' }), 'team-members-template.csv');
   qs('#bf').onchange = async (e) => {
     const f = e.target.files[0]; fileRows = null; qs('#berr').innerHTML = '';
     if (!f) { qs('#bfinfo').textContent = 'Excel (.xlsx) or CSV.'; return; }
@@ -1187,33 +1185,35 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles 
   };
   qs('#bgo').onclick = async () => {
     qs('#berr').innerHTML = ''; qs('#bres').innerHTML = '';
-    const companyId = Number(qs('#bc').value); const company = companies.find((c) => c.id === companyId);
-    const inCompany = depts.filter((d) => d.company_id === companyId);
-    const defaultDept = Number(qs('#bd').value) || null;
-    const defaultRole = qs('#br').value;
+    const same = (a, b) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
     const rows = fileRows || bulkRowsFromTable(textToTable(qs('#bt').value));
     if (!rows.length) { qs('#berr').textContent = 'Upload your filled template (or paste at least one person).'; return; }
     const known = new Set(users.map((x) => x.email.toLowerCase())); const seen = new Set(); const errors = [];
     for (const r of rows) {
       const bad = (m) => errors.push(`Row ${r.line} (${r.name || r.email || 'empty'}): ${m}`);
       if (r.role) { r.roleKey = bulkRole(r.role, allowedRoles); if (!r.roleKey) bad(`role "${r.role}" isn't one of: ${allowedRoles.map((k) => ROLE_LABEL[k]).join(', ')}`); }
-      else r.roleKey = defaultRole;
+      else r.roleKey = allowedRoles.includes('employee') ? 'employee' : allowedRoles[0];
       if (!r.name) bad('full name is missing');
       if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(r.email)) bad('email is missing or not valid');
       const key = r.email.toLowerCase();
       if (seen.has(key)) bad('this email is in the list twice'); else if (known.has(key)) bad('someone with this email already exists');
       seen.add(key);
-      if (r.dept) {
-        const d = inCompany.find((x) => x.name.trim().toLowerCase() === r.dept.toLowerCase());
-        if (d) r.department_id = d.id; else bad(`no department called "${r.dept}" in ${company ? company.name : 'this company'}`);
-      } else if (defaultDept) r.department_id = defaultDept; else bad('choose a department above or name one on this line');
+      const company = r.company && companies.find((c) => same(c.name, r.company));
+      if (!r.company) bad('company is missing');
+      else if (!company) bad(`no company called "${r.company}"`);
+      else if (!r.dept) bad('department is missing');
+      else {
+        const d = depts.find((x) => x.company_id === company.id && same(x.name, r.dept));
+        if (d) { r.department_id = d.id; r.companyName = company.name; } else bad(`no department called "${r.dept}" in ${company.name}`);
+      }
       if (r.password && r.password.length < 8) bad('password must be at least 8 characters');
     }
     if (errors.length) {
       qs('#berr').innerHTML = `Nothing was added. Please fix these rows in your file first:<ul>${errors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
       return;
     }
-    if (!confirm(`Add ${rows.length} ${rows.length === 1 ? 'person' : 'people'} to ${company ? company.name : 'this company'}?`)) return;
+    const nCompanies = new Set(rows.map((r) => r.companyName)).size;
+    if (!confirm(`Add ${rows.length} ${rows.length === 1 ? 'person' : 'people'} to ${nCompanies === 1 ? rows[0].companyName : `${nCompanies} companies`}?`)) return;
     qs('#bgo').disabled = true;
     for (const [i, r] of rows.entries()) {
       qs('#bgo').textContent = `Adding ${i + 1} of ${rows.length}…`;
@@ -1227,15 +1227,15 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles 
     qs('#bres').innerHTML = `
       <h3 style="margin-top:18px">${added.length} of ${rows.length} added</h3>
       <table><thead><tr><th>Name</th><th>Login</th><th>Password</th><th></th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">${esc([deptName(r.department_id), ROLE_LABEL[r.roleKey]].filter(Boolean).join(' · '))}</div></td><td class="small">${esc(r.email)}</td>
+      ${rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">${esc([r.companyName, deptName(r.department_id), ROLE_LABEL[r.roleKey]].filter(Boolean).join(' · '))}</div></td><td class="small">${esc(r.email)}</td>
         <td class="small">${r.ok ? `<code>${esc(r.password)}</code>` : ''}</td><td>${r.ok ? '<span class="badge ok">Added</span>' : `<span class="badge warn">Not added</span><div class="small">${esc(r.error)}</div>`}</td></tr>`).join('')}
       </tbody></table>
       <div class="help" style="margin:10px 0">Share each password privately; everyone can change theirs after logging in. Passwords are shown only now.</div>
       <div class="actions">${added.length ? '<button type="button" id="bdl">⬇ Download logins (CSV)</button>' : ''}<a class="btn ghost" href="${back}">Done</a></div>`;
     if (added.length) qs('#bdl').onclick = () => {
       const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
-      const csv = [['Name', 'Email (login)', 'Password', 'Designation', 'Department', 'Role'],
-        ...added.map((r) => [r.name, r.email, r.password, r.designation, deptName(r.department_id), ROLE_LABEL[r.roleKey]])].map((l) => l.map(cell).join(',')).join('\r\n');
+      const csv = [['Name', 'Email (login)', 'Password', 'Designation', 'Company', 'Department', 'Role'],
+        ...added.map((r) => [r.name, r.email, r.password, r.designation, r.companyName, deptName(r.department_id), ROLE_LABEL[r.roleKey]])].map((l) => l.map(cell).join(',')).join('\r\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
       a.download = `new-team-logins-${S.today}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
