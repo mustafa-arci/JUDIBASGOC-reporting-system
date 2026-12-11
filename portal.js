@@ -324,6 +324,48 @@ async function placement(b, existing = {}) {
   return { role, company_id: d.company_id, department_id: d.id };
 }
 
+// ---------- one-time data steps (each runs once per database, recorded in settings) ----------
+// cd_depts_v1: every company except Judibas GOC gets a "C-D & Managemental" department with the ready-made
+// C-D & Managemental form (companies that already have a C-D / Managemental department are left as they are).
+const ONE_TIME_STEPS = [
+  ['cd_depts_v1', async () => {
+    const { TEMPLATES } = require('./public/templates.js');
+    const fields = cleanFields(TEMPLATES['C-D & Managemental']);
+    const companies = await db.all('SELECT id, name FROM companies ORDER BY id');
+    const depts = await db.all('SELECT id, company_id, name, fields FROM departments');
+    const added = [];
+    for (const c of companies) {
+      if (/judibas/i.test(c.name)) continue;
+      const existing = depts.find((d) => d.company_id === c.id && /c-d|managemental/i.test(d.name));
+      if (existing) {
+        // already there: only give it the ready form if it has no questions yet
+        if (!JSON.parse(existing.fields || '[]').length) {
+          await db.run('UPDATE departments SET fields = ? WHERE id = ?', [JSON.stringify(fields), existing.id]);
+          added.push(`${c.name} (form filled in)`);
+        }
+        continue;
+      }
+      const r = await db.run(`INSERT INTO departments (company_id, name, description, fields, hidden_from_hr, created_at) VALUES (?, ?, ?, ?, 0, ?)
+        ON CONFLICT DO NOTHING`, [c.id, 'C-D & Managemental', 'CEO, Manager & Executives daily report', JSON.stringify(fields), nowUtc()]);
+      if (r.changes) added.push(c.name);
+    }
+    console.log(`[one-time] C-D & Managemental department added to: ${added.join(', ') || 'no company'}`);
+  }],
+];
+let oneTimeChecked = false;
+async function runOneTimeSteps() {
+  if (oneTimeChecked) return;
+  for (const [key, step] of ONE_TIME_STEPS) {
+    if (await db.get('SELECT 1 AS ok FROM settings WHERE key = ?', [key])) continue;
+    // claim the step first, so two servers starting together don't both run it
+    const claim = await db.run("INSERT INTO settings (key, value) VALUES (?, 'running') ON CONFLICT DO NOTHING", [key]);
+    if (!claim.changes) continue;
+    try { await step(); await db.run("UPDATE settings SET value = ? WHERE key = ?", [nowUtc(), key]); }
+    catch (e) { await db.run('DELETE FROM settings WHERE key = ?', [key]); throw e; }
+  }
+  oneTimeChecked = true;
+}
+
 // =====================================================================
 function createApp({ serveStatic = true } = {}) {
   const app = express();
@@ -341,7 +383,7 @@ function createApp({ serveStatic = true } = {}) {
   });
   const json = express.json({ limit: '1mb' }), bigJson = express.json({ limit: '4mb' });
   app.use((req, res, next) => (req.path === '/api/admin/import' ? bigJson : json)(req, res, next));
-  app.use(async (req, res, next) => { db = await openDb(); next(); });
+  app.use(async (req, res, next) => { db = await openDb(); await runOneTimeSteps(); next(); });
 
   // One-time import of the whole Netlify database (scripts/copy-from-netlify.js --to ...). REPLACES all data.
   // Only open while IMPORT_TOKEN_SHA256 is set in the host's settings, and only with the matching token.
