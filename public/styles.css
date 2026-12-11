@@ -654,3 +654,21 @@ body.drawer-open { overflow: hidden; }
 .danger-zone h3 { color: var(--danger-ink) !important; }
 .details-all { padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); margin: 0 0 14px; }
 .details-all .small { color: var(--accent-ink); opacity: .85; }
+
+/* bulk add: type them in */
+.drawer.wide { width: min(1180px, 100vw); }
+.bulk-tabs { margin-bottom: 14px; }
+.bulk-tabs button { gap: 6px; }
+.bg-head, .bg-row { display: grid; grid-template-columns: 26px minmax(130px, 1.3fr) minmax(160px, 1.5fr) minmax(110px, 1fr) minmax(120px, 1fr) minmax(130px, 1.1fr) minmax(110px, .9fr) minmax(80px, .7fr) 36px; gap: 6px; align-items: center; }
+.bg-head { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 0 0 6px; }
+.bg-row { padding: 4px 0; }
+.bg-row input, .bg-row select { min-height: 40px; padding: 6px 10px; font-size: .88rem; border-radius: 10px; }
+.bg-n { font-size: .8rem; font-weight: 800; color: var(--muted); text-align: center; }
+@media (max-width: 1000px) {
+  .bg-head { display: none; }
+  .bg-row { grid-template-columns: 1fr 1fr; padding: 12px; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; position: relative; }
+  .bg-row .bg-n { grid-column: 1 / -1; text-align: left; }
+  .bg-row .bg-n::before { content: "Person "; }
+  .bg-row [data-c=name], .bg-row [data-c=email] { grid-column: 1 / -1; }
+  .bg-row [data-rm] { position: absolute; top: 6px; right: 6px; }
+}

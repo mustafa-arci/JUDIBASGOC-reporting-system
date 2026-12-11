@@ -1349,18 +1349,31 @@ async function viewUsers() {
       <div class="drawer-head"><div><div class="eyebrow">Many at once</div><h2>Bulk add team members</h2></div>
         <a class="btn ghost icon" href="${back}" aria-label="Close">${icon('x')}</a></div>
       <div class="drawer-body">
-        <p class="muted small" style="margin-top:0">Every row of the file says which company, department and role that person goes to.</p>
-        <div class="bulk-step"><div class="bulk-n">1</div><div><b>Download the template</b>
-          <div class="help" style="margin:4px 0 10px">Columns: Full name, Email, Designation, Company, Department, Role, Password. The Excel file has dropdowns with your companies, their departments and the roles.</div>
-          <div class="actions"><button type="button" class="ghost sm" id="btx">${icon('download', 'sm')} Excel template</button><button type="button" class="ghost sm" id="btc">${icon('download', 'sm')} CSV template</button></div></div>
+        <div class="seg bulk-tabs" role="tablist" aria-label="How to add">
+          <button type="button" role="tab" class="on" data-bt="grid" aria-selected="true">${icon('edit', 'sm')} Type them in</button>
+          <button type="button" role="tab" data-bt="file" aria-selected="false">${icon('download', 'sm')} Upload a file</button>
         </div>
-        <div class="bulk-step"><div class="bulk-n">2</div><div style="min-width:0;flex:1"><b>Upload your filled file</b>
-          <label class="f" style="margin:8px 0 0"><span class="sr-only">File</span><input type="file" id="bf" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain">
-            <div class="help" id="bfinfo">Excel (.xlsx) or CSV.</div></label>
-          <details id="bpaste" style="margin-top:8px"><summary class="small">Or paste rows instead</summary>
-            <textarea id="bt" rows="7" style="margin-top:8px" placeholder="Ali Raza, ali@company.com, Upwork Bidder, Corzella, Business Development, Employee"></textarea>
-            <div class="help">One person per row: Full name, Email, Designation, Company, Department, Role, Password.</div>
-          </details></div>
+        <div id="bgrid">
+          <p class="muted small" style="margin-top:0">One person per row. Pick each person's company, department and role. Leave the password empty to get a random one.</p>
+          <div class="bg-head" aria-hidden="true"><span>#</span><span>Full name *</span><span>Email *</span><span>Job title</span><span>Company *</span><span>Department *</span><span>Role</span><span>Password</span><span></span></div>
+          <div id="bgrows"></div>
+          <div class="actions" style="margin-top:10px"><button type="button" class="ghost sm" id="bgadd">${icon('plus', 'sm')} Add row</button><button type="button" class="ghost sm" id="bgadd5">${icon('plus', 'sm')} Add 5 rows</button><span class="small muted" id="bgcount"></span></div>
+        </div>
+        <div id="bfile" hidden>
+          <p class="muted small" style="margin-top:0">Every row of the file says which company, department and role that person goes to.</p>
+          <div class="bulk-step"><div class="bulk-n">1</div><div><b>Download the template</b>
+            <div class="help" style="margin:4px 0 10px">Columns: Full name, Email, Designation, Company, Department, Role, Password. The Excel file has dropdowns with your companies, their departments and the roles.</div>
+            <div class="actions"><button type="button" class="ghost sm" id="btx">${icon('download', 'sm')} Excel template</button><button type="button" class="ghost sm" id="btc">${icon('download', 'sm')} CSV template</button></div></div>
+          </div>
+          <div class="bulk-step"><div class="bulk-n">2</div><div style="min-width:0;flex:1"><b>Upload your filled file</b>
+            <label class="f" style="margin:8px 0 0"><span class="sr-only">File</span><input type="file" id="bf" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain">
+              <div class="help" id="bfinfo">Excel (.xlsx) or CSV.</div></label>
+            <details id="bpaste" style="margin-top:8px"><summary class="small">Or paste rows instead</summary>
+              <textarea id="bt" rows="7" style="margin-top:8px" placeholder="Ali Raza, ali@company.com, Upwork Bidder, Corzella, Business Development, Employee"></textarea>
+              <div class="help">One person per row: Full name, Email, Designation, Company, Department, Role, Password.</div>
+            </details></div>
+          </div>
+  
         </div>
         <div class="err" id="berr"></div>
         <div id="bres"></div>
@@ -1615,6 +1628,57 @@ function randomPassword() {
 }
 function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles }) {
   let fileRows = null; // rows from the uploaded file (used instead of the paste box)
+  // ---- "Type them in": a table right in the portal, one person per row ----
+  let mode = 'grid';
+  const deptOpts = (coName, sel = '') => {
+    const c = companies.find((x) => x.name === coName); const list = c ? depts.filter((d) => d.company_id === c.id) : [];
+    return `<option value="">${c ? 'Department…' : 'Pick a company'}</option>` + list.map((d) => `<option value="${esc(d.name)}" ${d.name === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
+  };
+  const startCo = (companies.find((c) => String(c.id) === String(TF.company)) || {}).name || (companies.length === 1 ? companies[0].name : '');
+  const rowsBox = qs('#bgrows');
+  const renumber = () => {
+    qsa('.bg-row', rowsBox).forEach((r, i) => { qs('.bg-n', r).textContent = i + 1; qsa('[data-c]', r).forEach((el) => el.setAttribute('aria-label', `Row ${i + 1} ${el.dataset.label}`)); });
+    const n = gridRows().length; qs('#bgcount').textContent = n ? `${n} ${n === 1 ? 'person' : 'people'} ready` : '';
+  };
+  const addRow = () => {
+    const last = [...qsa('.bg-row', rowsBox)].pop();
+    const co = last ? qs('[data-c=company]', last).value : startCo;
+    const dp = last ? qs('[data-c=dept]', last).value : '';
+    const rl = last ? qs('[data-c=role]', last).value : ROLE_LABEL[allowedRoles.includes('employee') ? 'employee' : allowedRoles[0]];
+    rowsBox.insertAdjacentHTML('beforeend', `<div class="bg-row"><span class="bg-n"></span>
+      <input type="text" data-c="name" data-label="full name" placeholder="Full name" autocomplete="off">
+      <input type="email" data-c="email" data-label="email" placeholder="name@company.com" autocomplete="off">
+      <input type="text" data-c="designation" data-label="job title" placeholder="Job title" autocomplete="off">
+      <select data-c="company" data-label="company"><option value="">Company…</option>${companies.map((c) => `<option value="${esc(c.name)}" ${c.name === co ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <select data-c="dept" data-label="department">${deptOpts(co, dp)}</select>
+      <select data-c="role" data-label="role">${allowedRoles.map((k) => `<option value="${esc(ROLE_LABEL[k])}" ${ROLE_LABEL[k] === rl ? 'selected' : ''}>${esc(ROLE_LABEL[k])}</option>`).join('')}</select>
+      <input type="text" data-c="password" data-label="password" placeholder="Auto" autocomplete="new-password" spellcheck="false">
+      <button type="button" class="ghost sm icon" data-rm aria-label="Remove this row">${icon('x', 'sm')}</button></div>`);
+    renumber();
+  };
+  function gridRows() {
+    return [...qsa('.bg-row', rowsBox)].map((r, i) => {
+      const v = (c) => qs(`[data-c=${c}]`, r).value.trim();
+      return { line: i + 1, name: v('name'), email: v('email'), designation: v('designation'), company: v('company'), dept: v('dept'), role: v('role'), password: v('password') };
+    }).filter((r) => r.name || r.email || r.designation || r.password); // empty rows are ignored
+  }
+  rowsBox.addEventListener('change', (e) => {
+    if (e.target.dataset.c === 'company') qs('[data-c=dept]', e.target.closest('.bg-row')).innerHTML = deptOpts(e.target.value);
+    renumber();
+  });
+  rowsBox.addEventListener('input', renumber);
+  rowsBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rm]'); if (!b) return;
+    b.closest('.bg-row').remove(); if (!qsa('.bg-row', rowsBox).length) addRow(); renumber();
+  });
+  qs('#bgadd').onclick = () => { addRow(); qs('[data-c=name]', [...qsa('.bg-row', rowsBox)].pop()).focus(); };
+  qs('#bgadd5').onclick = () => { for (let i = 0; i < 5; i++) addRow(); };
+  for (let i = 0; i < 3; i++) addRow();
+  qsa('.bulk-tabs [data-bt]').forEach((b) => (b.onclick = () => {
+    mode = b.dataset.bt;
+    qsa('.bulk-tabs [data-bt]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); });
+    qs('#bgrid').hidden = mode !== 'grid'; qs('#bfile').hidden = mode !== 'file'; qs('#berr').innerHTML = '';
+  }));
   const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   qs('#btx').onclick = () => save(new Blob([buildTeamTemplate(
     companies.map((c) => ({ name: c.name, departments: depts.filter((d) => d.company_id === c.id).map((d) => d.name) })),
@@ -1634,8 +1698,8 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles 
   qs('#bgo').onclick = async () => {
     qs('#berr').innerHTML = ''; qs('#bres').innerHTML = '';
     const same = (a, b) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
-    const rows = fileRows || bulkRowsFromTable(textToTable(qs('#bt').value));
-    if (!rows.length) { qs('#berr').textContent = 'Upload your filled template (or paste at least one person).'; return; }
+    const rows = mode === 'grid' ? gridRows() : (fileRows || bulkRowsFromTable(textToTable(qs('#bt').value)));
+    if (!rows.length) { qs('#berr').textContent = mode === 'grid' ? 'Type at least one person (full name and email).' : 'Upload your filled template (or paste at least one person).'; return; }
     const known = new Set(users.map((x) => x.email.toLowerCase())); const seen = new Set(); const errors = [];
     for (const r of rows) {
       const bad = (m) => errors.push(`Row ${r.line} (${r.name || r.email || 'empty'}): ${m}`);
@@ -1657,7 +1721,7 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles 
       if (r.password && r.password.length < 8) bad('password must be at least 8 characters');
     }
     if (errors.length) {
-      qs('#berr').innerHTML = `Nothing was added. Please fix these rows in your file first:<ul>${errors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
+      qs('#berr').innerHTML = `Nothing was added. Please fix these rows${mode === 'grid' ? '' : ' in your file'} first:<ul>${errors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
       return;
     }
     const nCompanies = new Set(rows.map((r) => r.companyName)).size;
@@ -1672,6 +1736,7 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles 
     const added = rows.filter((r) => r.ok);
     const deptName = (id) => (depts.find((d) => d.id === id) || {}).name || '';
     qs('#bgo').remove(); qs('#bt').disabled = true; qs('#bf').disabled = true;
+    qsa('#bgrid input, #bgrid select, #bgrid button, .bulk-tabs button').forEach((x) => { x.disabled = true; });
     qs('#bres').innerHTML = `
       <h3 style="margin-top:18px">${added.length} of ${rows.length} added</h3>
       <table><thead><tr><th>Name</th><th>Login</th><th>Password</th><th></th></tr></thead><tbody>
