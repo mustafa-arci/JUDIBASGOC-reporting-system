@@ -9,6 +9,8 @@
 //   hr            - views all reports of their company, EXCEPT director / asst director / management reports.
 //   team_lead     - views their own department's reports (not leadership's).
 //   employee      - submits and views own reports.
+//   observer      - "Secret Viewer": views every report, read-only, submits nothing. Only the Super Admin can add,
+//                   see or edit them; they never appear in team lists, @tag lists or anywhere else for other people.
 
 const express = require('express');
 const crypto = require('crypto');
@@ -16,7 +18,9 @@ const path = require('path');
 const { openDb, nowUtc, isUniqueError } = require('./db');
 const { sendReportPdf, sendReportsPdf, fmtDate } = require('./pdf');
 
-const ROLES = ['super_admin', 'director', 'asst_director', 'management', 'hr', 'team_lead', 'employee'];
+const ROLES = ['super_admin', 'director', 'asst_director', 'management', 'hr', 'team_lead', 'employee', 'observer'];
+const SECRET_ROLES = ['observer']; // invisible to everyone except the Super Admin
+const NO_REPORT_ROLES = ['super_admin', 'observer']; // don't belong to a department and don't submit reports
 const LEADERSHIP = ['director', 'asst_director']; // see every company
 const HIDDEN_FROM_STAFF = ['director', 'asst_director', 'management']; // reports team leads can't see
 const HIDDEN_FROM_HR = ['director', 'asst_director']; // reports HR can't see (HR does see C-D & Management)
@@ -84,7 +88,7 @@ function publicUser(u) {
 const getUser = async (id) => publicUser(await db.get(`${USER_SELECT} WHERE u.id = ?`, [Number(id)]));
 
 // ---------- permissions ----------
-const seesAll = (u) => ['super_admin', ...LEADERSHIP].includes(u.role);
+const seesAll = (u) => ['super_admin', 'observer', ...LEADERSHIP].includes(u.role);
 // HR is one department (Judibas GOC) serving every company: it works across all companies,
 // but still never sees Director / Asst. Director / C-D & Management reports.
 const allCompanies = (u) => seesAll(u) || u.role === 'hr';
@@ -220,7 +224,7 @@ const plainMentions = (text) => String(text ?? '').replace(MENTION_TOKEN_RE, '@$
 async function mentionable(u) {
   const all = await db.all(`SELECT u.id, u.name, u.role, u.designation, u.company_id, d.name AS department_name, d.hidden_from_hr, c.name AS company_name
     FROM users u LEFT JOIN departments d ON d.id = u.department_id LEFT JOIN companies c ON c.id = u.company_id
-    WHERE u.active = 1 ORDER BY u.name`);
+    WHERE u.active = 1 AND u.role NOT IN (${SECRET_ROLES.map((r) => `'${r}'`).join(',')}) ORDER BY u.name`);
   if (u.role === 'hr') return all.filter((p) => p.id === u.id || (!LEADERSHIP.includes(p.role) && !hiddenFromHr(p)));
   if (allCompanies(u)) return all;
   return all.filter((p) => p.company_id === u.company_id || ['super_admin', 'director', 'asst_director', 'hr'].includes(p.role));
@@ -264,7 +268,7 @@ async function pendingOnMe(u) {
   const items = [];
   const done = new Set((await db.all('SELECT report_id, field_id FROM pending_done WHERE user_id = ?', [u.id])).map((r) => `${r.report_id}|${r.field_id}`));
 
-  if (u.role !== 'super_admin' && u.department_id && !(await db.get('SELECT 1 AS ok FROM reports WHERE user_id = ? AND report_date = ?', [u.id, today]))) {
+  if (!NO_REPORT_ROLES.includes(u.role) && u.department_id && !(await db.get('SELECT 1 AS ok FROM reports WHERE user_id = ? AND report_date = ?', [u.id, today]))) {
     items.push({ kind: 'report', key: 'report-today', date: today });
   }
 
@@ -313,7 +317,7 @@ const byDateDeptName = (a, b) => b.report_date.localeCompare(a.report_date) || a
 async function placement(b, existing = {}) {
   const role = b.role || existing.role;
   if (!ROLES.includes(role)) throw new Error('Choose a valid role');
-  if (role === 'super_admin') return { role, company_id: null, department_id: null };
+  if (NO_REPORT_ROLES.includes(role)) return { role, company_id: null, department_id: null };
   const deptId = Number(b.department_id !== undefined ? b.department_id : existing.department_id);
   const d = deptId ? await db.get('SELECT * FROM departments WHERE id = ?', [deptId]) : null;
   if (!d) throw new Error('Choose a department — everyone except Super Admin submits a daily report in a department');
@@ -585,6 +589,7 @@ function createApp({ serveStatic = true } = {}) {
   app.get('/api/users', userAdmin, async (req, res) => {
     const where = []; const args = [];
     if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
+    if (req.user.role !== 'super_admin') where.push(`u.role NOT IN (${SECRET_ROLES.map((r) => `'${r}'`).join(',')})`);
     res.json((await db.all(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.name`, args))
       .map((u) => ({ ...publicUser(u), can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
   });
@@ -592,7 +597,7 @@ function createApp({ serveStatic = true } = {}) {
     const b = req.body || {};
     if (!b.name || !b.email || !b.password) return bad(res, 'Name, email and password are required');
     if (String(b.password).length < 8) return bad(res, 'Password must be at least 8 characters');
-    if (req.user.role === 'hr' && !hrMayManage(b.role)) return bad(res, "HR can't create Super Admin accounts", 403);
+    if (req.user.role === 'hr' && !hrMayManage(b.role)) return bad(res, "HR can't create this kind of account", 403);
     let p; try { p = await placement(b); } catch (e) { return bad(res, e.message); }
     try {
       const r = await db.get('INSERT INTO users (name, email, password_hash, role, company_id, department_id, designation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
@@ -606,10 +611,11 @@ function createApp({ serveStatic = true } = {}) {
   app.put('/api/users/:id', userAdmin, async (req, res) => {
     const b = req.body || {};
     const u = await db.get('SELECT * FROM users WHERE id = ?', [Number(req.params.id)]);
-    if (!u) return bad(res, 'User not found', 404);
+    // secret people don't exist for anyone but the Super Admin
+    if (!u || (req.user.role !== 'super_admin' && SECRET_ROLES.includes(u.role))) return bad(res, 'User not found', 404);
     if (req.user.role === 'hr') {
       if (!hrMayManage(u.role)) return bad(res, "HR can't edit Super Admin accounts", 403);
-      if (b.role !== undefined && !hrMayManage(b.role)) return bad(res, "HR can't give the Super Admin role", 403);
+      if (b.role !== undefined && !hrMayManage(b.role)) return bad(res, "HR can't give that role", 403);
     }
     let p; try { p = await placement(b, u); } catch (e) { return bad(res, e.message); }
     const active = b.active === undefined ? u.active : (b.active ? 1 : 0);
@@ -647,7 +653,7 @@ function createApp({ serveStatic = true } = {}) {
   });
   app.post('/api/my/report', auth, async (req, res) => {
     const { date, data } = req.body || {};
-    if (req.user.role === 'super_admin') return bad(res, "Super Admins don't submit daily reports");
+    if (NO_REPORT_ROLES.includes(req.user.role)) return bad(res, "Your role doesn't submit daily reports");
     if (!req.user.department_id) return bad(res, 'You are not in a department yet. Ask the Super Admin.');
     if (!DATE_RE.test(String(date))) return bad(res, 'Invalid date');
     // same-day rule: reports can only be submitted or edited for today (no back-dated or post-dated reports)

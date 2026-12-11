@@ -14,7 +14,7 @@
 const path = require('path');
 const fs = require('fs');
 
-const ROLE_CHECK = "role IN ('super_admin','director','asst_director','management','hr','team_lead','employee')";
+const ROLE_CHECK = "role IN ('super_admin','director','asst_director','management','hr','team_lead','employee','observer')";
 
 // timestamps are stored as UTC text "YYYY-MM-DD HH:MM:SS" in both databases
 const nowUtc = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -79,6 +79,13 @@ const PG_SCHEMA = `
     done_at TEXT NOT NULL DEFAULT ${PG_NOW},
     PRIMARY KEY (user_id, report_id, field_id)
   );
+  -- databases made before the hidden "observer" role: widen the allowed roles (runs only once)
+  DO $roles$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check' AND pg_get_constraintdef(oid) LIKE '%observer%') THEN
+      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (${ROLE_CHECK});
+    END IF;
+  END $roles$;
 `;
 
 const SQLITE_SCHEMA = `
@@ -233,14 +240,14 @@ function migrateSqlite(db) {
     db.exec('PRAGMA legacy_alter_table = OFF;');
   }
   const usersSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get() || {}).sql || '';
-  if (usersSql && !usersSql.includes("'management'")) {
-    console.log('Upgrading database: adding the C-D & Management role...');
+  if (usersSql && !usersSql.includes("'observer'")) {
+    console.log('Upgrading database: adding new roles...');
+    const keep = columns('users').filter((c) => ['id', 'name', 'email', 'password_hash', 'role', 'company_id', 'department_id', 'active', 'designation', 'created_at'].includes(c)).join(', ');
     db.exec('PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; BEGIN;');
     try {
       db.exec('ALTER TABLE users RENAME TO users_old;');
       db.exec(SQLITE_SCHEMA);
-      db.exec(`INSERT INTO users (id, name, email, password_hash, role, company_id, department_id, active, created_at)
-        SELECT id, name, email, password_hash, role, company_id, department_id, active, created_at FROM users_old;
+      db.exec(`INSERT INTO users (${keep}) SELECT ${keep} FROM users_old;
         DROP TABLE users_old; COMMIT;`);
     } catch (e) { db.exec('ROLLBACK;'); throw e; }
     db.exec('PRAGMA legacy_alter_table = OFF;');

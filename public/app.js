@@ -7,6 +7,7 @@ const $app = document.getElementById('app');
 const ROLE_LABEL = {
   super_admin: 'Super Admin', director: 'Director', asst_director: 'Asst. Director',
   management: 'C-D & Management', hr: 'HR', team_lead: 'Team Lead', employee: 'Employee',
+  observer: 'Secret Viewer',
 };
 const ROLE_HELP = {
   director: 'Views every report in every company. Submits own daily report.',
@@ -16,6 +17,7 @@ const ROLE_HELP = {
   team_lead: "Views their own department's reports (not leadership's). Submits own daily report.",
   employee: 'Submits and views their own daily reports.',
   super_admin: 'Manages companies, departments, forms and users. Sees everything. Does not submit reports.',
+  observer: '🔒 Hidden. Views every report in every company, read-only. Does not submit reports. Only you (Super Admin) can see, add or edit this person: they never appear in team lists, @tag lists or anywhere else.',
 };
 
 // ---------- utils ----------
@@ -126,13 +128,13 @@ function addDays(iso, n) {
 // ---------- role helpers ----------
 const role = () => S.user && S.user.role;
 const isSuper = () => role() === 'super_admin';
-const seesAll = () => ['super_admin', 'director', 'asst_director'].includes(role());
+const seesAll = () => ['super_admin', 'observer', 'director', 'asst_director'].includes(role());
 // HR (one department in Judibas GOC) works across every company, minus leadership reports
 const allCompanies = () => seesAll() || role() === 'hr';
 const managesUsers = () => isSuper() || role() === 'hr';
 // report forms: Super Admin (everything), C-D & Management (own company), HR (departments it can see)
 const editsForms = () => isSuper() || ['management', 'hr'].includes(role());
-const submitsReports = () => S.user && !isSuper();
+const submitsReports = () => S.user && !['super_admin', 'observer'].includes(role());
 function homeHash() { return '#/dashboard'; }
 function reportsHash() {
   if (allCompanies()) return '#/';
@@ -1179,7 +1181,7 @@ async function viewUsers() {
   const editing = editId ? users.find((x) => String(x.id) === editId && x.can_edit !== false) || null : null;
   const u = editing || { name: '', email: '', role: 'employee', company_id: Number(cid) || (companies[0] && companies[0].id), department_id: null, active: true };
   // HR may only give these roles; Super Admin may give any
-  const roleChoices = isSuper() ? Object.keys(ROLE_LABEL) : Object.keys(ROLE_LABEL).filter((r) => r !== 'super_admin');
+  const roleChoices = isSuper() ? Object.keys(ROLE_LABEL) : Object.keys(ROLE_LABEL).filter((r) => !['super_admin', 'observer'].includes(r));
   const deptOptions = (companyId, sel) => {
     const list = depts.filter((d) => d.company_id === Number(companyId));
     return list.length ? list.map((d) => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join('') : '<option value="">— No departments in this company —</option>';
@@ -1194,7 +1196,7 @@ async function viewUsers() {
         ${users.length ? `<table><thead><tr><th>Name</th><th>Company / Department</th><th>Role</th><th></th></tr></thead><tbody>
         ${users.map((x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Disabled</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div></td>
           <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
-          <td>${ROLE_LABEL[x.role]}</td><td>${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>`}</td></tr>`).join('')}
+          <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ' <span class="badge grey" title="Only you can see this person">🔒 Hidden</span>' : ''}</td><td>${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>`}</td></tr>`).join('')}
         </tbody></table>` : '<div class="empty" style="border:0">No team members here yet.</div>'}
       </div>
       <form class="panel" id="uf">
@@ -1220,7 +1222,7 @@ async function viewUsers() {
   const syncRole = () => {
     const r = qs('#ur').value;
     qs('#rh').textContent = ROLE_HELP[r];
-    qs('#place').hidden = r === 'super_admin';
+    qs('#place').hidden = ['super_admin', 'observer'].includes(r);
   };
   syncRole();
   qs('#ur').onchange = syncRole;

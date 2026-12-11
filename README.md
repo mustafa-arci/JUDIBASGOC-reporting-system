@@ -17,6 +17,7 @@ Flow: **Companies → Company → Department → Report**
 | **HR** (one department in Judibas GOC, serving every company) | Reports of **every company** (including C-D & Management), **except** Director and Asst. Director reports and departments marked **Hidden from HR** (Finance and Director departments by default). Sees the **complete team** of every company and can **add or edit anyone except Super Admins** (the report limits still apply). Can **edit the report forms** of the departments it can see. Directors and Asst. Directors don't appear in HR's @tag list | Yes |
 | **Team Lead** | Their own department's reports (not leadership reports) | Yes |
 | **Employee** | Only their own reports | Yes |
+| **Secret Viewer** 🔒 | Every report in every company, read-only (like a Director). **Hidden**: only the Super Admin can add, see or edit them. They never appear in team lists, @tag lists, filters or dashboards for anyone else, and HR can't create or edit them | No |
 
 ## Project files
 
