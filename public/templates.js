@@ -305,4 +305,9 @@ const TEMPLATES = {
     { label: 'Decisions or support needed', type: 'textarea', mention: true, help: 'Type @ to tag who it is pending on (one per line). One per line, e.g. Sign off on next month\'s hiring plan' },
   ],
 };
-if (typeof module !== 'undefined') module.exports = { TEMPLATES };
+// Number questions that count things (calls, clients, meetings, admissions…) ask for one detail line
+// per item: "Calls made: 3" -> 3 rows to describe each call. Amounts, %, hours, fees and mass actions don't.
+const NOT_COUNTABLE_RE = /hours?|time|amount|%|percent|connects|fee|collected|attendance|total|rate|budget|salary|price|cost|revenue|value|score|emails sent|calls dialed/i;
+const isCountable = (label) => !NOT_COUNTABLE_RE.test(String(label || ''));
+for (const fields of Object.values(TEMPLATES)) for (const f of fields) if (f.type === 'number' && isCountable(f.label)) f.details = true;
+if (typeof module !== 'undefined') module.exports = { TEMPLATES, isCountable };

@@ -188,6 +188,10 @@ function cleanFields(fields) {
     seen.add(id);
     const out = { id, label, type: f.type, required: !!f.required, help: String(f.help || '').trim() };
     if ((f.type === 'text' || f.type === 'textarea') && f.mention) out.mention = true; // every line must @mention who it's pending on
+    if (f.type === 'number' && f.details) { // "Calls made: 3" -> 3 detail lines, one per call
+      out.details = true;
+      const dl = String(f.detailsLabel || '').trim().slice(0, 80); if (dl) out.detailsLabel = dl;
+    }
     if (f.type === 'select' || f.type === 'checkboxes') {
       out.options = (Array.isArray(f.options) ? f.options : String(f.options || '').split('\n')).map((o) => String(o).trim()).filter(Boolean);
       if (!out.options.length) throw new Error(`"${label}" needs at least one option`);
@@ -195,6 +199,7 @@ function cleanFields(fields) {
     return out;
   });
 }
+const DETAIL_ROWS_MAX = 30; // a number above this asks for 30 detail lines
 function cleanReportData(fields, data) {
   const out = {};
   let answered = 0;
@@ -213,6 +218,16 @@ function cleanReportData(fields, data) {
       if (v !== '' && f.type === 'number' && isNaN(Number(v))) throw new Error(`"${f.label}" must be a number`);
       if (v !== '' && f.type === 'select' && !f.options.includes(v)) throw new Error(`"${f.label}" has an invalid choice`);
       if (v !== '' && f.type === 'rating' && !['1', '2', '3', '4', '5'].includes(v)) throw new Error(`"${f.label}" must be 1-5`);
+      if (f.type === 'number' && f.details) {
+        const n = v === '' ? 0 : Number(v);
+        if (v !== '' && (!Number.isInteger(n) || n < 0)) throw new Error(`"${f.label}" must be a whole number`);
+        const want = Math.min(n, DETAIL_ROWS_MAX);
+        const given = Array.isArray(data && data[`${f.id}__items`]) ? data[`${f.id}__items`] : [];
+        const items = Array.from({ length: want }, (_, i) => String(given[i] ?? '').trim().slice(0, 500));
+        const gap = items.findIndex((t) => !t);
+        if (gap >= 0) throw new Error(`"${f.label}": write the details for each of the ${n} (line ${gap + 1} is empty)`);
+        if (want) out[`${f.id}__items`] = items;
+      }
     }
     out[f.id] = v;
     if (Array.isArray(v) ? v.length : v !== '') answered++;
@@ -394,6 +409,18 @@ const ONE_TIME_STEPS = [
       if (r.changes) added.push(c.name);
     }
     console.log(`[one-time] C-D & Managemental department added to: ${added.join(', ') || 'no company'}`);
+  }],
+  // number_details_v1: countable number questions in existing department forms ask for one detail line per item
+  ['number_details_v1', async () => {
+    const { isCountable } = require('./public/templates.js');
+    const depts = await db.all('SELECT id, name, fields FROM departments');
+    const changed = [];
+    for (const d of depts) {
+      const fields = JSON.parse(d.fields || '[]'); let n = 0;
+      for (const f of fields) if (f.type === 'number' && f.details === undefined && isCountable(f.label)) { f.details = true; n++; }
+      if (n) { await db.run('UPDATE departments SET fields = ? WHERE id = ?', [JSON.stringify(fields), d.id]); changed.push(`${d.name} (${n})`); }
+    }
+    console.log(`[one-time] number details switched on: ${changed.join(', ') || 'nothing to change'}`);
   }],
   // bd_yubis_forms_v1: Business Development departments (any company) get the ready Business Development form,
   // and Yubis gets an "Admission & Operations" department with the institute form. Forms that already
@@ -1011,8 +1038,15 @@ function createApp({ serveStatic = true } = {}) {
       if (/^[=+\-@]/.test(s)) s = "'" + s; // avoid spreadsheet formula injection
       return `"${s.replace(/"/g, '""')}"`;
     };
-    const lines = [['Company', 'Department', 'Date', 'Member', 'Designation', 'Last updated (UTC)', ...cols.map((c) => c.label)].map(esc).join(',')];
-    for (const r of reports) lines.push([d.company_name, d.name, r.report_date, r.user_name, r.user_designation, r.updated_at, ...cols.map((c) => r.data[c.id])].map(esc).join(','));
+    const head = []; const getters = [];
+    for (const c of cols) {
+      head.push(c.label); getters.push((r) => r.data[c.id]);
+      if (c.type === 'number' && (c.details || reports.some((r) => r.data[`${c.id}__items`]))) {
+        head.push(`${c.label} (details)`); getters.push((r) => (r.data[`${c.id}__items`] || []).map((t, i) => `${i + 1}. ${t}`));
+      }
+    }
+    const lines = [['Company', 'Department', 'Date', 'Member', 'Designation', 'Last updated (UTC)', ...head].map(esc).join(',')];
+    for (const r of reports) lines.push([d.company_name, d.name, r.report_date, r.user_name, r.user_designation, r.updated_at, ...getters.map((g) => g(r))].map(esc).join(','));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${`${d.company_name}-${d.name}`.replace(/[^a-z0-9]+/gi, '-')}-reports.csv"`);
     res.send('﻿' + lines.join('\r\n'));

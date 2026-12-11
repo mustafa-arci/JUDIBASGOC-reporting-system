@@ -76,7 +76,8 @@ function writeReport(doc, r) {
       doc.y = ly + 8;
       continue;
     }
-    const a = clean(answerText(f, r.data[f.id]));
+    const items = f.type === 'number' ? (r.data[`${f.id}__items`] || []) : [];
+    const a = clean(answerText(f, r.data[f.id]) + (items.length ? '\n' + items.map((t, i) => `${i + 1}. ${t}`).join('\n') : ''));
     if (!a) {
       // unanswered: one compact line so empty questions don't waste a page
       ensureSpace(doc, 22);

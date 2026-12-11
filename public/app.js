@@ -271,7 +271,17 @@ function shell(content, opts = {}) {
 // ---------- form rendering ----------
 // Choices are tap-friendly: a "Status" question becomes colour-coded cards, other short lists become chips.
 // They stay real radio buttons / checkboxes, so reading the form (readFields) works the same.
-function renderField(f, value, prefix = 'fld') {
+// number questions that count things ask for one detail line per item ("Calls made: 3" -> 3 lines)
+const DETAIL_ROWS_MAX = 30;
+const detailsHint = (f) => f.detailsLabel || (/call|lead|prospect|client|visit|meeting|inquir|admission|counsel|repl|deal|order|sale|bid|proposal|job|agent|hire|interview|candidate|student|customer|appointment/i.test(f.label) ? 'Client / person + notes' : 'What + notes');
+function itemRows(f, n, items, name) {
+  const want = Math.max(0, Math.floor(Number(n) || 0)); const count = Math.min(want, DETAIL_ROWS_MAX);
+  if (!count) return '';
+  const rows = Array.from({ length: count }, (_, i) => `<div class="item-row"><span class="item-n" aria-hidden="true">${i + 1}</span>
+    <input type="text" name="${name}__item" value="${esc((items || [])[i] || '')}" maxlength="500" placeholder="${esc(detailsHint(f))}" aria-label="${esc(f.label)}: details ${i + 1} of ${count}" autocomplete="off"></div>`).join('');
+  return `<div class="items-head">Details for each one <span>${count}</span></div>${rows}${want > DETAIL_ROWS_MAX ? `<div class="help">Showing ${DETAIL_ROWS_MAX} lines. Summarise the rest in the last line.</div>` : ''}`;
+}
+function renderField(f, value, prefix = 'fld', all = {}) {
   const name = `${prefix}_${f.id}`;
   const req = f.required ? ' <span class="req">*</span>' : '';
   const help = f.help ? `<div class="help">${esc(f.help)}</div>` : '';
@@ -300,7 +310,11 @@ function renderField(f, value, prefix = 'fld') {
   let input;
   switch (f.type) {
     case 'textarea': input = `<textarea name="${name}" data-mention>${esc(plainMentions(v))}</textarea>`; break;
-    case 'number': input = `<input type="number" inputmode="decimal" step="any" name="${name}" value="${esc(v)}">`; break;
+    case 'number':
+      input = f.details
+        ? `<input type="number" inputmode="numeric" min="0" step="1" name="${name}" value="${esc(v)}" data-details="${esc(f.id)}"><div class="items" data-items="${esc(f.id)}">${itemRows(f, v, all[`${f.id}__items`], name)}</div>`
+        : `<input type="number" inputmode="decimal" step="any" name="${name}" value="${esc(v)}">`;
+      break;
     case 'date': input = `<input type="date" name="${name}" value="${esc(v)}">`; break;
     case 'time': input = `<input type="time" name="${name}" value="${esc(v)}">`; break;
     default: input = `<input type="text" name="${name}" value="${esc(plainMentions(v))}" data-mention autocomplete="off">`;
@@ -315,12 +329,15 @@ function readFields(form, fields, prefix = 'fld') {
     if (f.type === 'checkboxes') data[f.id] = qsa(`[name="${name}"]:checked`, form).map((i) => i.value);
     else if (f.type === 'yesno' || f.type === 'rating' || (f.type === 'select' && qs(`input[type=radio][name="${name}"]`, form))) { const c = qs(`[name="${name}"]:checked`, form); data[f.id] = c ? c.value : ''; }
     else { const el = form.elements[name]; data[f.id] = el ? el.value : ''; }
+    if (f.type === 'number' && f.details) data[`${f.id}__items`] = qsa(`[name="${name}__item"]`, form).map((i) => i.value);
   }
   return data;
 }
-function showAnswer(f, v) {
+function showAnswer(f, v, all = {}) {
   if (f.type === 'section') return `<div class="fsec"><h3>${esc(f.label)}</h3></div>`;
   let out;
+  const items = f.type === 'number' ? (all[`${f.id}__items`] || []) : [];
+  if (items.length) return `<div class="answer"><div class="q">${esc(f.label)}</div><div class="a"><span class="num-big">${esc(v)}</span><ol class="items-list">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div></div>`;
   if (f.type === 'select' && /status/i.test(f.label) && v) return `<div class="answer"><div class="q">${esc(f.label)}</div><div class="a">${statusChip(v)}</div></div>`;
   if (f.type === 'checkboxes') out = (v || []).length ? v.map(esc).join(', ') : '';
   else if (f.type === 'yesno') out = v === 'yes' ? 'Yes' : v === 'no' ? 'No' : '';
@@ -840,7 +857,7 @@ async function viewReport(id) {
   const mine = r.user_id === S.user.id;
   const sf = statusField(r.fields); const status = sf ? r.data[sf.id] : '';
   const shortF = r.fields.find((f) => /in short/i.test(f.label) && hasValue(r.data[f.id]));
-  const numF = r.fields.filter((f) => f.type === 'number' && hasValue(r.data[f.id]));
+  const numF = r.fields.filter((f) => f.type === 'number' && hasValue(r.data[f.id]) && !(r.data[`${f.id}__items`] || []).length);
   const lifted = new Set([sf && sf.id, shortF && shortF.id, ...numF.map((f) => f.id)].filter(Boolean));
   // group the rest by section; answers left empty are hidden until "show unanswered"
   const groups = []; let g = { title: '', items: [] }; const secOf = {};
@@ -860,7 +877,7 @@ async function viewReport(id) {
     if (!grp.items.length && grp.title) return '';
     const any = grp.items.some((f) => hasValue(r.data[f.id]));
     return `${grp.title ? `<div class="fsec ${any ? '' : 'unanswered'}"><h3>${esc(grp.title)}</h3></div>` : ''}
-      ${grp.items.map((f) => showAnswer(f, r.data[f.id]) + doneFor(f)).join('')}`;
+      ${grp.items.map((f) => showAnswer(f, r.data[f.id], r.data) + doneFor(f)).join('')}`;
   }).join('');
   const list = reportList(); const at = list.indexOf(Number(id));
   const prev = at > 0 ? list[at - 1] : null, next = at >= 0 && at < list.length - 1 ? list[at + 1] : null;
@@ -942,7 +959,7 @@ async function viewMy() {
         <h2>${esc(m.department.name)} · ${fmtDate(date)}</h2>
         ${!fields.length ? '<div class="empty">Your department doesn\'t have a report form yet.</div>'
           : `<div class="locked-note">${icon('lock', 'sm')} Past reports are locked. Reports can only be submitted and edited on the same day.</div>
-        ${m.report ? m.report.fields.map((f) => showAnswer(f, m.report.data[f.id])).join('') : '<div class="empty">No report was submitted for this day.</div>'}
+        ${m.report ? m.report.fields.map((f) => showAnswer(f, m.report.data[f.id], m.report.data)).join('') : '<div class="empty">No report was submitted for this day.</div>'}
         <div class="actions" style="margin-top:14px"><a class="btn" href="#/my">Go to today's report ${icon('right', 'sm')}</a></div>`}
       </div>${history}</div>`);
     qs('#d').onchange = (e) => go(`#/my?date=${e.target.value}`);
@@ -971,7 +988,7 @@ async function viewMy() {
             <button type="button" class="ghost sm" id="discard">Discard draft</button></div>` : ''}
           ${steps.map((st, i) => `<section class="step" data-step="${i}" ${i ? 'hidden' : ''}>
             ${st.single ? '' : `<h2 class="step-title">${esc(st.title)}</h2>${st.help ? `<p class="step-sub">${esc(st.help)}</p>` : '<div style="height:10px"></div>'}`}
-            ${st.shown.map((f) => renderField(f, init[f.id])).join('')}
+            ${st.shown.map((f) => renderField(f, init[f.id], 'fld', init)).join('')}
           </section>`).join('')}
           <div class="err" id="err" role="alert"></div>
           <p class="help" style="margin:8px 0 0">${icon('lock', 'sm')} Reports can only be submitted and edited on the same day.</p>
@@ -993,6 +1010,19 @@ async function viewMy() {
   let cur = 0;
   const all = () => readFields(form, fields);
   const missingIn = (i, data) => steps[i].fields.filter((f) => f.required && !hasValue(data[f.id]));
+  const gapIn = (i, data) => {
+    for (const f of steps[i].fields) {
+      if (f.type !== 'number' || !f.details) continue;
+      const items = data[`${f.id}__items`] || []; const at = items.findIndex((t) => !String(t).trim());
+      if (at >= 0) return { f, at };
+    }
+    return null;
+  };
+  const complainGap = (i, g) => {
+    goStep(i, false);
+    qs('#err').textContent = `"${g.f.label}": write the details for each one (line ${g.at + 1} is empty)`;
+    const el = qsa(`[name="fld_${g.f.id}__item"]`, form)[g.at]; if (el) el.focus();
+  };
   const paint = () => {
     const data = all();
     qsa('.step', form).forEach((el, j) => { el.hidden = j !== cur; });
@@ -1031,6 +1061,15 @@ async function viewMy() {
       paint();
     }, 500);
   };
+  // number with details: keep one row per item, live, without losing what's typed
+  form.addEventListener('input', (e) => {
+    const el = e.target; if (!el.matches || !el.matches('input[data-details]')) return;
+    const f = fields.find((x) => x.id === el.dataset.details); const box = qs(`[data-items="${CSS.escape(f.id)}"]`, form);
+    const name = el.name; const typed = qsa(`[name="${name}__item"]`, form).map((i) => i.value);
+    const keep = (box.dataset.kept ? JSON.parse(box.dataset.kept) : []);
+    typed.forEach((t, i) => { keep[i] = t; }); box.dataset.kept = JSON.stringify(keep); // remembered if the number goes down and back up
+    box.innerHTML = itemRows(f, el.value, keep, name);
+  });
   form.addEventListener('input', onEdit);
   form.addEventListener('change', onEdit);
 
@@ -1039,9 +1078,10 @@ async function viewMy() {
     const data = all();
     if (cur < total - 1) {
       const miss = missingIn(cur, data);
-      return miss.length ? complain(cur, miss) : goStep(cur + 1);
+      if (miss.length) return complain(cur, miss);
+      const g = gapIn(cur, data); return g ? complainGap(cur, g) : goStep(cur + 1);
     }
-    for (let i = 0; i < total; i++) { const miss = missingIn(i, data); if (miss.length) return complain(i, miss); }
+    for (let i = 0; i < total; i++) { const miss = missingIn(i, data); if (miss.length) return complain(i, miss); const g = gapIn(i, data); if (g) return complainGap(i, g); }
     const btn = qs('#next'); btn.disabled = true;
     try {
       await api('POST', '/api/my/report', { date, data });
@@ -1175,9 +1215,10 @@ async function viewDeptEditor(id) {
           <select data-k="type">${Object.entries(TYPE_LABEL).map(([k, v]) => `<option value="${k}" ${f.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
         </div>
         <input type="text" data-k="help" value="${esc(f.help || '')}" placeholder="Help text (optional)" style="margin-top:8px">
+        ${f.type === 'number' && f.details ? `<input type="text" data-k="detailsLabel" value="${esc(f.detailsLabel || '')}" maxlength="80" placeholder="What to write on each line (default: ${esc(detailsHint({ label: f.label }))})" style="margin-top:8px">` : ''}
         ${f.type === 'select' || f.type === 'checkboxes' ? `<textarea data-k="options" placeholder="One option per line" style="margin-top:8px;min-height:70px">${esc(f.options.join('\n'))}</textarea>` : ''}
         <div class="tools">
-          ${f.type === 'section' ? '<span class="small muted">Section heading (no answer)</span>' : `<div class="actions" style="gap:14px"><label class="check"><input type="checkbox" data-k="required" ${f.required ? 'checked' : ''}> <span>Required</span></label>${['text', 'textarea'].includes(f.type) ? `<label class="check" title="Each line must @tag the person the task is pending on"><input type="checkbox" data-k="mention" ${f.mention ? 'checked' : ''}> <span>Must @tag who it's pending on</span></label>` : ''}</div>`}
+          ${f.type === 'section' ? '<span class="small muted">Section heading (no answer)</span>' : `<div class="actions" style="gap:14px"><label class="check"><input type="checkbox" data-k="required" ${f.required ? 'checked' : ''}> <span>Required</span></label>${['text', 'textarea'].includes(f.type) ? `<label class="check" title="Each line must @tag the person the task is pending on"><input type="checkbox" data-k="mention" ${f.mention ? 'checked' : ''}> <span>Must @tag who it's pending on</span></label>` : ''}${f.type === 'number' ? `<label class="check" title="Typing 5 shows 5 lines to describe each one, e.g. each client called"><input type="checkbox" data-k="details" ${f.details ? 'checked' : ''}> <span>Ask for details of each one</span></label>` : ''}</div>`}
           <div class="actions">
             <button type="button" class="ghost sm" data-a="up" ${i === 0 ? 'disabled' : ''}>↑</button>
             <button type="button" class="ghost sm" data-a="down" ${i === fields.length - 1 ? 'disabled' : ''}>↓</button>
@@ -1195,6 +1236,7 @@ async function viewDeptEditor(id) {
     const f = fields[card.dataset.i];
     if (k === 'required') f.required = e.target.checked;
     else if (k === 'mention') f.mention = e.target.checked;
+    else if (k === 'details') { f.details = e.target.checked; drawList(); return; }
     else if (k === 'options') f.options = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
     else f[k] = e.target.value;
     preview();
