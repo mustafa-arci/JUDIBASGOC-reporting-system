@@ -376,6 +376,12 @@ const byDateDeptName = (a, b) => b.report_date.localeCompare(a.report_date) || a
 async function placement(b, existing = {}) {
   const role = b.role || existing.role;
   if (!ROLES.includes(role)) throw new Error('Choose a valid role');
+  if (role === 'super_admin') { // no department or daily report, but may be shown under a company
+    const raw = b.company_id !== undefined ? b.company_id : existing.company_id;
+    const cid = raw ? Number(raw) : null;
+    if (cid && !(await db.get('SELECT 1 AS ok FROM companies WHERE id = ?', [cid]))) throw new Error('Choose a valid company');
+    return { role, company_id: cid || null, department_id: null };
+  }
   if (NO_REPORT_ROLES.includes(role)) return { role, company_id: null, department_id: null };
   const deptId = Number(b.department_id !== undefined ? b.department_id : existing.department_id);
   const d = deptId ? await db.get('SELECT * FROM departments WHERE id = ?', [deptId]) : null;
@@ -409,6 +415,13 @@ const ONE_TIME_STEPS = [
       if (r.changes) added.push(c.name);
     }
     console.log(`[one-time] C-D & Managemental department added to: ${added.join(', ') || 'no company'}`);
+  }],
+  // super_admin_company_v1: Super Admins without a company are listed under JUDIBAS GOC (the owner's request)
+  ['super_admin_company_v1', async () => {
+    const c = await db.get("SELECT id, name FROM companies WHERE lower(name) LIKE '%judibas%' ORDER BY id LIMIT 1");
+    if (!c) return console.log('[one-time] super admin company: no JUDIBAS company found');
+    const r = await db.run("UPDATE users SET company_id = ? WHERE role = 'super_admin' AND company_id IS NULL", [c.id]);
+    console.log(`[one-time] super admin company: ${r.changes || 0} Super Admin(s) added to ${c.name}`);
   }],
   // hr_numbers_v1: HR forms still using the old text questions ("CVs screened / shortlisted", "Calls / interviews
   // conducted", "Offers sent / onboarding completed") get the HR template's number questions, each with detail lines.

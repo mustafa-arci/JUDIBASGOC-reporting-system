@@ -1329,8 +1329,8 @@ async function viewUsers() {
           <label class="f"><span>Role</span><select name="role" id="ur">${roleChoices.map((r) => opt(r, ROLE_LABEL[r], u.role)).join('')}</select></label>
           <div class="role-help" id="rh"></div>
           <div id="place">
-            <label class="f"><span>Company</span><select id="uc">${companies.map((c) => opt(c.id, c.name, u.company_id)).join('')}</select></label>
-            <label class="f"><span>Department</span><select name="department_id" id="ud">${deptOptions(u.company_id || (companies[0] && companies[0].id), u.department_id)}</select>
+            <label class="f"><span>Company</span><select id="uc" name="company_id">${companies.map((c) => opt(c.id, c.name, u.company_id)).join('')}</select></label>
+            <label class="f" id="udeptWrap"><span>Department</span><select name="department_id" id="ud">${deptOptions(u.company_id || (companies[0] && companies[0].id), u.department_id)}</select>
               <div class="help">They fill in this department's daily report form.</div></label>
           </div>
         </div>
@@ -1482,7 +1482,13 @@ async function viewUsers() {
   const syncRole = () => {
     const r = qs('#ur').value;
     qs('#rh').innerHTML = `${icon('info', 'sm')}<span>${esc(ROLE_HELP[r] || '')}</span>`;
-    qs('#place').hidden = ['super_admin', 'observer'].includes(r);
+    // Super Admin: a company only (shown in lists), no department or daily report. Secret Viewer: neither.
+    const sa = r === 'super_admin'; const uc = qs('#uc');
+    qs('#place').hidden = r === 'observer';
+    qs('#udeptWrap').hidden = sa;
+    const none = uc.querySelector('option[value=""]');
+    if (sa && !none) { uc.insertAdjacentHTML('afterbegin', '<option value="">No company</option>'); if (editing && editing.role === 'super_admin' && !editing.company_id) uc.value = ''; }
+    if (!sa && none) { none.remove(); qs('#ud').innerHTML = deptOptions(uc.value, null); }
   };
   syncRole();
   qs('#ur').onchange = syncRole;
