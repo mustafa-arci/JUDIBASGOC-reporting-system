@@ -242,10 +242,13 @@ function sendQuestionsPdf(res, { companies, filename }) {
   const nDepts = companies.reduce((n, c) => n + c.departments.length, 0);
   const qCount = (d) => d.fields.filter((f) => f.type !== 'section').length;
   const nQs = companies.reduce((n, c) => n + c.departments.reduce((m, d) => m + qCount(d), 0), 0);
-  pageHeader(doc, title, `${companies.length} compan${companies.length === 1 ? 'y' : 'ies'}  ·  ${nDepts} departments  ·  ${nQs} questions  ·  as of ${fmtDate(new Date().toISOString().slice(0, 10))}`);
+  const single = companies.length === 1; // one company: its own header, its departments table, then its questions - no extra page
+  const asOf = fmtDate(new Date().toISOString().slice(0, 10));
+  if (single) pageHeader(doc, `${companies[0].name} - Report Form Questions`, `${nDepts} department${nDepts === 1 ? '' : 's'}  ·  ${nQs} questions  ·  as of ${asOf}`);
+  else pageHeader(doc, title, `${companies.length} compan${companies.length === 1 ? 'y' : 'ies'}  ·  ${nDepts} departments  ·  ${nQs} questions  ·  as of ${asOf}`);
 
   // contents table
-  const cols = [{ k: 'Company', w: 0.34 }, { k: 'Department', w: 0.46 }, { k: 'Questions', w: 0.2 }];
+  const cols = single ? [{ k: 'Department', w: 0.8 }, { k: 'Questions', w: 0.2 }] : [{ k: 'Company', w: 0.34 }, { k: 'Department', w: 0.46 }, { k: 'Questions', w: 0.2 }];
   const row = (vals, bold, fill) => {
     ensureSpace(doc, 15);
     const y = doc.y;
@@ -261,14 +264,16 @@ function sendQuestionsPdf(res, { companies, filename }) {
   row(cols.map((c) => c.k.toUpperCase()), true, SOFT);
   let i = 0;
   for (const c of companies) {
-    if (!c.departments.length) row([c.name, '(no departments)', ''], false, i++ % 2 ? '#fbfaff' : null);
-    c.departments.forEach((d, j) => row([j ? '' : c.name, d.name, String(qCount(d))], false, i++ % 2 ? '#fbfaff' : null));
+    const lead = (v) => (single ? [] : [v]);
+    if (!c.departments.length) row([...lead(c.name), '(no departments)', ''], false, i++ % 2 ? '#fbfaff' : null);
+    c.departments.forEach((d, j) => row([...lead(j ? '' : c.name), d.name, String(qCount(d))], false, i++ % 2 ? '#fbfaff' : null));
   }
 
   for (const c of companies) {
     if (!c.departments.length) continue;
+    if (single) { doc.y += 10; } else {
     doc.addPage();
-    pageHeader(doc, c.name, `${c.departments.length} department${c.departments.length === 1 ? '' : 's'}  ·  daily report questions`);
+    pageHeader(doc, c.name, `${c.departments.length} department${c.departments.length === 1 ? '' : 's'}  ·  daily report questions`); }
     c.departments.forEach((d, di) => {
       ensureSpace(doc, 70);
       if (di) doc.y += 8;

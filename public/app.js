@@ -1146,7 +1146,10 @@ async function viewAdminDepts() {
         <div class="muted">${isSuper() ? 'Each department has its own daily report form.' : 'You can change the questions of these departments’ daily report forms.'}</div></div>
       <div class="actions">
         <select id="cf" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-        ${isSuper() ? `<a class="btn ghost" href="/api/questions.pdf${cid ? `?company_id=${cid}` : ''}" download title="Every question, company by company and department by department">${icon('download', 'sm')} Questions PDF</a>` : ''}
+        ${isSuper() && companies.length ? `<details class="qmenu"><summary class="btn ghost">${icon('download', 'sm')} Questions PDF</summary>
+          <div class="qmenu-list"><div class="qmenu-head">Which company?</div>
+            ${companies.map((c) => `<a href="/api/questions.pdf?company_id=${c.id}" download>${esc(c.name)}</a>`).join('')}
+            <a class="qmenu-all" href="/api/questions.pdf" download>All companies (one file)</a></div></details>` : ''}
         ${isSuper() ? `<a class="btn" href="#/admin/dept/new${cid ? `?company=${cid}` : ''}">+ New department</a>` : ''}
       </div>
     </div>
@@ -1159,6 +1162,8 @@ async function viewAdminDepts() {
     </tbody></table></div>` : `<div class="empty">No departments yet. Create one, e.g. <b>Sales</b>, <b>HR</b>, <b>Management</b>.</div>`}
   `);
   qs('#cf').onchange = (e) => go(`#/admin/departments${e.target.value ? `?company=${e.target.value}` : ''}`);
+  const qm = qs('.qmenu'); // close the company picker after choosing, or on a click elsewhere
+  if (qm) { qm.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => { qm.open = false; })); document.addEventListener('click', (e) => { if (!qm.contains(e.target)) qm.open = false; }); }
 }
 
 // TEMPLATES (ready-made forms) live in public/templates.js, loaded before this file
