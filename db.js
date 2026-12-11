@@ -79,6 +79,17 @@ const PG_SCHEMA = `
     done_at TEXT NOT NULL DEFAULT ${PG_NOW},
     PRIMARY KEY (user_id, report_id, field_id)
   );
+  -- sign-ins, failed sign-ins and sign-outs (kept 180 days)
+  CREATE TABLE IF NOT EXISTS login_events (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT ${PG_NOW},
+    ip TEXT NOT NULL DEFAULT '',
+    device TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_login_events_at ON login_events (at);
+  CREATE INDEX IF NOT EXISTS idx_login_events_user ON login_events (user_id, at);
   -- databases made before the hidden "observer" role: widen the allowed roles (runs only once)
   DO $roles$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check' AND pg_get_constraintdef(oid) LIKE '%observer%') THEN
@@ -141,6 +152,16 @@ const SQLITE_SCHEMA = `
     done_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (user_id, report_id, field_id)
   );
+  CREATE TABLE IF NOT EXISTS login_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT (datetime('now')),
+    ip TEXT NOT NULL DEFAULT '',
+    device TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_login_events_at ON login_events(at);
+  CREATE INDEX IF NOT EXISTS idx_login_events_user ON login_events(user_id, at);
 `;
 
 // ---------- Postgres (real server via "pg", or in-memory PGlite for tests) ----------

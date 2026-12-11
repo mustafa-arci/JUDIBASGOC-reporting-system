@@ -70,6 +70,27 @@ async function createSession(req, res, userId) {
   await db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', [token, userId, Date.now() + SESSION_DAYS * 864e5]);
   res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${isHttps(req) ? '; Secure' : ''}`);
 }
+// ---------- login activity ----------
+function deviceName(ua = '') {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet'
+    : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
+    : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : '';
+  return [browser, os].filter(Boolean).join(' on ') || 'Unknown device';
+}
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim().replace(/^::ffff:/, '').slice(0, 45);
+let lastLoginCleanup = 0;
+async function logLoginEvent(req, userId, kind) {
+  try {
+    await db.run('INSERT INTO login_events (user_id, kind, at, ip, device) VALUES (?, ?, ?, ?, ?)',
+      [userId, kind, nowUtc(), clientIp(req), deviceName(String(req.headers['user-agent'] || ''))]);
+    if (Date.now() - lastLoginCleanup > 864e5) { // keep 180 days
+      lastLoginCleanup = Date.now();
+      await db.run('DELETE FROM login_events WHERE at < ?', [new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 19).replace('T', ' ')]);
+    }
+  } catch (e) { console.error('login activity not saved:', e.message); } // never block a sign-in over this
+}
+
 const deptRow = (d) => (d ? { ...d, fields: JSON.parse(d.fields || '[]') } : null);
 const getDept = async (id) => deptRow(await db.get('SELECT d.*, c.name AS company_name FROM departments d JOIN companies c ON c.id = d.company_id WHERE d.id = ?', [Number(id)]));
 
@@ -505,14 +526,17 @@ function createApp({ serveStatic = true } = {}) {
     const u = await db.get(`${USER_SELECT} WHERE lower(u.email) = lower(?)`, [String(email || '').trim()]);
     if (!u || !u.active || !verifyPassword(String(password || ''), u.password_hash)) {
       loginAttempts.set(key, { n: att.n + 1, t: Date.now() });
+      if (u) await logLoginEvent(req, u.id, u.active ? 'failed' : 'blocked');
       return bad(res, 'Wrong email or password', 401);
     }
     loginAttempts.delete(key);
     await createSession(req, res, u.id);
+    await logLoginEvent(req, u.id, 'login');
     res.json({ ok: true, user: publicUser(u) });
   });
   app.post('/api/logout', async (req, res) => {
     if (req.sid) await db.run('DELETE FROM sessions WHERE token = ?', [req.sid]);
+    if (req.user) await logLoginEvent(req, req.user.id, 'logout');
     res.setHeader('Set-Cookie', 'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
     res.json({ ok: true });
   });
@@ -660,8 +684,23 @@ function createApp({ serveStatic = true } = {}) {
     const where = []; const args = [];
     if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
     if (req.user.role !== 'super_admin') where.push(`u.role NOT IN (${SECRET_ROLES.map((r) => `'${r}'`).join(',')})`);
+    const last = new Map((await db.all("SELECT user_id, MAX(at) AS at FROM login_events WHERE kind = 'login' GROUP BY user_id")).map((r) => [r.user_id, r.at]));
     res.json((await db.all(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.name`, args))
-      .map((u) => ({ ...publicUser(u), can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
+      .map((u) => ({ ...publicUser(u), last_login: last.get(u.id) || null, can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
+  });
+  // login activity: sign-ins, failed sign-ins and sign-outs, newest first
+  app.get('/api/login-activity', userAdmin, async (req, res) => {
+    const where = []; const args = [];
+    if (req.user.role !== 'super_admin') where.push(`u.role NOT IN (${SECRET_ROLES.map((r) => `'${r}'`).join(',')})`);
+    if (req.query.user_id) { where.push('e.user_id = ?'); args.push(Number(req.query.user_id)); }
+    if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
+    if (['login', 'failed', 'blocked', 'logout'].includes(req.query.kind)) { where.push('e.kind = ?'); args.push(req.query.kind); }
+    const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 180);
+    where.push('e.at >= ?'); args.push(new Date(Date.now() - days * 864e5).toISOString().slice(0, 19).replace('T', ' '));
+    const events = await db.all(`SELECT e.id, e.user_id, e.kind, e.at, e.ip, e.device, u.name, u.email, u.role, u.designation, c.name AS company_name
+      FROM login_events e JOIN users u ON u.id = e.user_id LEFT JOIN companies c ON c.id = u.company_id
+      WHERE ${where.join(' AND ')} ORDER BY e.at DESC, e.id DESC LIMIT 1000`, args);
+    res.json({ days, events });
   });
   app.post('/api/users', userAdmin, async (req, res) => {
     const b = req.body || {};
@@ -689,6 +728,7 @@ function createApp({ serveStatic = true } = {}) {
     }
     let p; try { p = await placement(b, u); } catch (e) { return bad(res, e.message); }
     const active = b.active === undefined ? u.active : (b.active ? 1 : 0);
+    if (u.id === req.user.id && !active) return bad(res, "You can't deactivate your own account");
     if (u.role === 'super_admin' && (p.role !== 'super_admin' || !active)) {
       const n = (await db.get("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin' AND active = 1")).c;
       if (n <= 1) return bad(res, 'You need at least one active Super Admin');

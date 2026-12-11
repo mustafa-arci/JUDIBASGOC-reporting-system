@@ -174,8 +174,9 @@ function shell(content) {
   if (isSuper()) nav += `<div class="sec">Super Admin</div>
     ${link('#/admin/companies', 'Companies')}
     ${link('#/admin/departments', 'Departments & forms', (x) => x.startsWith('#/admin/dep'))}
-    ${link('#/admin/users', 'Team members')}`;
-  else if (role() === 'hr') nav += `<div class="sec">HR</div>${link('#/admin/users', '👤 Team members')}${link('#/admin/departments', '📝 Department forms', (x) => x.startsWith('#/admin/dep'))}`;
+    ${link('#/admin/users', 'Team members')}
+    ${link('#/admin/logins', 'Login activity')}`;
+  else if (role() === 'hr') nav += `<div class="sec">HR</div>${link('#/admin/users', '👤 Team members')}${link('#/admin/logins', '🔐 Login activity')}${link('#/admin/departments', '📝 Department forms', (x) => x.startsWith('#/admin/dep'))}`;
   else if (role() === 'management') nav += `<div class="sec">C-D & Management</div>${link('#/admin/departments', '📝 Department forms', (x) => x.startsWith('#/admin/dep'))}`;
   $app.innerHTML = `
   <div class="shell">
@@ -927,7 +928,8 @@ async function viewDeptEditor(id) {
 // ---------- Super Admin: users ----------
 const TF = { q: '', dept: '', role: '', status: '' }; // Team members search & filters (kept while you move around)
 async function viewUsers() {
-  const q = hashQuery(); const cid = q.get('company') || ''; const editId = q.get('edit');
+  const q = hashQuery(); const cid = q.get('company') || ''; const editId = q.get('edit'); const bulk = q.get('bulk') === '1';
+  const back = `#/admin/users${cid ? `?company=${cid}` : ''}`;
   const [users, depts, { companies }] = await Promise.all([
     api('GET', `/api/users${cid ? `?company_id=${cid}` : ''}`), api('GET', '/api/departments?purpose=team'), api('GET', '/api/companies'),
   ]);
@@ -942,7 +944,10 @@ async function viewUsers() {
   shell(`
     <div class="page-head"><div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Team members' }])}<h1>Team members</h1>
       <div class="muted">Create logins. What each person can see depends on their role.</div></div>
-      <select id="cfilter" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <div class="actions" style="margin:0">
+        ${bulk ? '' : `<a class="btn ghost" href="#/admin/users?${cid ? `company=${cid}&` : ''}bulk=1">👥 Bulk add</a>`}
+        <select id="cfilter" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      </div>
     </div>
     <div class="two">
       <div class="panel" style="padding:0">
@@ -950,13 +955,28 @@ async function viewUsers() {
           <input type="search" id="tq" placeholder="🔍 Search name, email or designation…" value="${esc(TF.q)}">
           <select id="tdept"><option value="">All departments</option>${[...new Set(users.filter((x) => x.department_name).map((x) => x.department_name))].sort().map((n) => `<option ${TF.dept === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
           <select id="trole"><option value="">All roles</option>${[...new Set(users.map((x) => x.role))].map((r) => `<option value="${r}" ${TF.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select>
-          <select id="tstat"><option value="">Active & disabled</option><option value="active" ${TF.status === 'active' ? 'selected' : ''}>Active only</option><option value="disabled" ${TF.status === 'disabled' ? 'selected' : ''}>Disabled only</option></select>
+          <select id="tstat"><option value="">Active & inactive</option><option value="active" ${TF.status === 'active' ? 'selected' : ''}>Active only</option><option value="disabled" ${TF.status === 'disabled' ? 'selected' : ''}>Inactive only</option></select>
           <span class="small muted" id="tcount"></span>
         </div>
         <table><thead><tr><th>Name</th><th>Company / Department</th><th>Role</th><th></th></tr></thead><tbody id="tbody"></tbody></table>
         <div class="empty" id="tnone" style="border:0" hidden>No team members match your search.</div>` : '<div class="empty" style="border:0">No team members here yet.</div>'}
       </div>
-      <form class="panel" id="uf">
+      ${bulk ? `<div class="panel" id="bulk">
+        <h2>Bulk add team members</h2>
+        <div class="muted small" style="margin-bottom:14px">Add many people at once: choose where they go, then paste one person per line.</div>
+        <label class="f"><span>Role (for everyone in this list)</span><select id="br">
+          ${roleChoices.filter((r) => !['super_admin', 'observer'].includes(r)).map((r) => `<option value="${r}" ${r === 'employee' ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}
+        </select></label>
+        <label class="f"><span>Company</span><select id="bc">${companies.map((c) => `<option value="${c.id}" ${String(c.id) === (cid || String(companies[0] && companies[0].id)) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        <label class="f"><span>Department</span><select id="bd">${deptOptions(cid || (companies[0] && companies[0].id), null)}</select>
+          <div class="help">Used for every line that doesn't name its own department.</div></label>
+        <label class="f"><span>People</span><textarea id="bt" rows="9" placeholder="Ali Raza, ali@company.com, Upwork Bidder&#10;Sara Khan, sara@company.com, BD Lead, Business Development&#10;Hina Noor, hina@company.com, Admission Officer, , MyPass2026"></textarea>
+          <div class="help">One person per line: <b>Full name, Email, Designation, Department, Password</b>. Only name and email are needed. An empty department uses the one chosen above; an empty password gets a random one. You can paste straight from Excel or Google Sheets.</div></label>
+        <label class="f"><span>Or load a CSV file</span><input type="file" id="bf" accept=".csv,.txt,text/csv,text/plain"></label>
+        <div class="err" id="berr"></div>
+        <div class="actions"><button type="button" id="bgo">Add everyone</button><a href="${back}">Cancel</a></div>
+        <div id="bres"></div>
+      </div>` : `<form class="panel" id="uf">
         <h2>${editing ? `Edit ${esc(editing.name)}` : 'Add team member'}</h2>
         <label class="f"><span>Full name</span><input type="text" name="name" value="${esc(u.name)}" required></label>
         <label class="f"><span>Designation</span><input type="text" name="designation" value="${esc(u.designation || '')}" maxlength="80" placeholder="e.g. Sales Executive, HR Manager, CEO"><div class="help">Their job title. Shown on their reports and in the @tag list.</div></label>
@@ -972,20 +992,15 @@ async function viewUsers() {
         </div>
         ${editing ? `<label class="check" style="margin-bottom:14px"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> <span>Account active (can log in)</span></label>` : ''}
         <div class="err" id="err"></div>
-        <div class="actions"><button>${editing ? 'Save' : 'Add member'}</button>${editing ? `<a href="#/admin/users${cid ? `?company=${cid}` : ''}">Cancel</a>` : ''}</div>
-      </form>
+        <div class="actions"><button>${editing ? 'Save' : 'Add member'}</button>${editing ? `<a href="${back}">Cancel</a>` : ''}</div>
+      </form>`}
     </div>
   `);
-  const syncRole = () => {
-    const r = qs('#ur').value;
-    qs('#rh').textContent = ROLE_HELP[r];
-    qs('#place').hidden = ['super_admin', 'observer'].includes(r);
-  };
-  syncRole();
-  qs('#ur').onchange = syncRole;
-  const row = (x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Disabled</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div></td>
+  const row = (x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Inactive</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div><div class="small muted">Last login: ${x.last_login ? `<a href="#/admin/logins?user=${x.id}" title="${esc(fmtTime(x.last_login))}">${timeAgo(x.last_login)}</a>` : 'never'}</div></td>
     <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
-    <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ' <span class="badge grey" title="Only you can see this person">🔒 Hidden</span>' : ''}</td><td>${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>`}</td></tr>`;
+    <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ' <span class="badge grey" title="Only you can see this person">🔒 Hidden</span>' : ''}</td>
+    <td class="row-actions">${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>${
+      x.id === S.user.id ? '' : `<button type="button" class="ghost sm" data-toggle="${x.id}">${x.active ? 'Deactivate' : 'Activate'}</button>`}`}</td></tr>`;
   const renderRows = () => {
     if (!qs('#tbody')) return;
     const words = TF.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1007,16 +1022,197 @@ async function viewUsers() {
     for (const [k, id] of [['dept', '#tdept'], ['role', '#trole'], ['status', '#tstat']]) qs(id).onchange = (e) => { TF[k] = e.target.value; renderRows(); };
   }
   renderRows();
+  // one-click Activate / Deactivate
+  if (qs('#tbody')) qs('#tbody').onclick = async (e) => {
+    const b = e.target.closest('[data-toggle]'); if (!b) return;
+    const x = users.find((p) => String(p.id) === b.dataset.toggle); if (!x) return;
+    if (x.active && !confirm(`Deactivate ${x.name}?\n\nThey won't be able to log in or submit reports until you activate them again. Their past reports stay.`)) return;
+    b.disabled = true;
+    try {
+      const nu = await api('PUT', `/api/users/${x.id}`, { active: !x.active });
+      x.active = nu.active; toast(`${x.name} is now ${x.active ? 'active' : 'inactive'}`); renderRows();
+    } catch (er) { b.disabled = false; toast(er.message); }
+  };
+  qs('#cfilter').onchange = (e) => go(`#/admin/users${e.target.value ? `?company=${e.target.value}` : ''}${bulk ? `${e.target.value ? '&' : '?'}bulk=1` : ''}`);
+  if (bulk) return wireBulkAdd({ users, depts, companies, deptOptions, back });
+  const syncRole = () => {
+    const r = qs('#ur').value;
+    qs('#rh').textContent = ROLE_HELP[r];
+    qs('#place').hidden = ['super_admin', 'observer'].includes(r);
+  };
+  syncRole();
+  qs('#ur').onchange = syncRole;
   qs('#uc').onchange = (e) => (qs('#ud').innerHTML = deptOptions(e.target.value, null));
-  qs('#cfilter').onchange = (e) => go(`#/admin/users${e.target.value ? `?company=${e.target.value}` : ''}`);
   qs('#uf').onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target); const body = Object.fromEntries(fd);
     if (editing) { body.active = fd.has('active'); if (!body.password) delete body.password; }
     try {
       await api(editing ? 'PUT' : 'POST', editing ? `/api/users/${editing.id}` : '/api/users', body);
-      toast(editing ? 'Saved' : 'Team member added'); go(`#/admin/users${cid ? `?company=${cid}` : ''}`);
+      toast(editing ? 'Saved' : 'Team member added'); go(back);
     } catch (er) { qs('#err').textContent = er.message; }
+  };
+}
+
+// ---------- Team members: bulk add ----------
+// One line per person: Full name, Email, Designation, Department, Password (comma- or tab-separated).
+function parseBulkLines(text) {
+  const splitCsv = (line) => {
+    const out = []; let cur = ''; let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') quoted = false; else cur += ch; }
+      else if (ch === '"') quoted = true;
+      else if (ch === ',' || ch === ';') { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur); return out;
+  };
+  const rows = [];
+  text.replace(/^﻿/, '').split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    const cols = (line.includes('\t') ? line.split('\t').map((c) => c.trim().replace(/^"([\s\S]*)"$/, '$1').replace(/""/g, '"')) : splitCsv(line)).map((c) => c.trim());
+    if (!rows.length && /name/i.test(cols[0] || '') && /e-?mail/i.test(cols[1] || '') && !(cols[1] || '').includes('@')) return; // header row
+    rows.push({ line: i + 1, name: cols[0] || '', email: cols[1] || '', designation: cols[2] || '', dept: cols[3] || '', password: cols[4] || '' });
+  });
+  return rows;
+}
+function randomPassword() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  return [...crypto.getRandomValues(new Uint32Array(10))].map((n) => abc[n % abc.length]).join('');
+}
+function wireBulkAdd({ users, depts, companies, deptOptions, back }) {
+  qs('#bc').onchange = (e) => (qs('#bd').innerHTML = deptOptions(e.target.value, null));
+  qs('#bf').onchange = async (e) => { const f = e.target.files[0]; if (f) qs('#bt').value = await f.text(); };
+  qs('#bgo').onclick = async () => {
+    qs('#berr').innerHTML = ''; qs('#bres').innerHTML = '';
+    const companyId = Number(qs('#bc').value); const company = companies.find((c) => c.id === companyId);
+    const inCompany = depts.filter((d) => d.company_id === companyId);
+    const defaultDept = Number(qs('#bd').value) || null;
+    const rows = parseBulkLines(qs('#bt').value);
+    if (!rows.length) { qs('#berr').textContent = 'Paste at least one person (one per line).'; return; }
+    const known = new Set(users.map((x) => x.email.toLowerCase())); const seen = new Set(); const errors = [];
+    for (const r of rows) {
+      const bad = (m) => errors.push(`Line ${r.line} (${r.name || r.email || 'empty'}): ${m}`);
+      if (!r.name) bad('full name is missing');
+      if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(r.email)) bad('email is missing or not valid');
+      const key = r.email.toLowerCase();
+      if (seen.has(key)) bad('this email is in the list twice'); else if (known.has(key)) bad('someone with this email already exists');
+      seen.add(key);
+      if (r.dept) {
+        const d = inCompany.find((x) => x.name.trim().toLowerCase() === r.dept.toLowerCase());
+        if (d) r.department_id = d.id; else bad(`no department called "${r.dept}" in ${company ? company.name : 'this company'}`);
+      } else if (defaultDept) r.department_id = defaultDept; else bad('choose a department above or name one on this line');
+      if (r.password && r.password.length < 8) bad('password must be at least 8 characters');
+    }
+    if (errors.length) {
+      qs('#berr').innerHTML = `Nothing was added. Please fix these lines first:<ul>${errors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
+      return;
+    }
+    if (!confirm(`Add ${rows.length} ${rows.length === 1 ? 'person' : 'people'} to ${company ? company.name : 'this company'} as ${ROLE_LABEL[qs('#br').value]}?`)) return;
+    qs('#bgo').disabled = true;
+    const role = qs('#br').value;
+    for (const [i, r] of rows.entries()) {
+      qs('#bgo').textContent = `Adding ${i + 1} of ${rows.length}…`;
+      if (!r.password) { r.password = randomPassword(); r.generated = true; }
+      try { await api('POST', '/api/users', { name: r.name, email: r.email, designation: r.designation, password: r.password, role, department_id: r.department_id }); r.ok = true; }
+      catch (er) { r.error = er.message; }
+    }
+    const added = rows.filter((r) => r.ok);
+    const deptName = (id) => (depts.find((d) => d.id === id) || {}).name || '';
+    qs('#bgo').remove(); qs('#bt').disabled = true;
+    qs('#bres').innerHTML = `
+      <h3 style="margin-top:18px">${added.length} of ${rows.length} added</h3>
+      <table><thead><tr><th>Name</th><th>Login</th><th>Password</th><th></th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">${esc(deptName(r.department_id))}</div></td><td class="small">${esc(r.email)}</td>
+        <td class="small">${r.ok ? `<code>${esc(r.password)}</code>` : ''}</td><td>${r.ok ? '<span class="badge ok">Added</span>' : `<span class="badge warn">Not added</span><div class="small">${esc(r.error)}</div>`}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="help" style="margin:10px 0">Share each password privately; everyone can change theirs after logging in. Passwords are shown only now.</div>
+      <div class="actions">${added.length ? '<button type="button" id="bdl">⬇ Download logins (CSV)</button>' : ''}<a class="btn ghost" href="${back}">Done</a></div>`;
+    if (added.length) qs('#bdl').onclick = () => {
+      const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
+      const csv = [['Name', 'Email (login)', 'Password', 'Designation', 'Department', 'Role'],
+        ...added.map((r) => [r.name, r.email, r.password, r.designation, deptName(r.department_id), ROLE_LABEL[role]])].map((l) => l.map(cell).join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+      a.download = `new-team-logins-${S.today}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+  };
+}
+
+// ---------- Login activity (Super Admin & HR) ----------
+function timeAgo(sqlUtc) {
+  const s = Math.max(0, (Date.now() - new Date(sqlUtc.replace(' ', 'T') + 'Z')) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} day${s < 86400 * 2 ? '' : 's'} ago`;
+  return fmtTime(sqlUtc).split(',')[0];
+}
+const LOGIN_KIND = {
+  login: ['Signed in', 'ok'], failed: ['Wrong password', 'warn'], blocked: ['Tried while inactive', 'warn'], logout: ['Signed out', 'grey'],
+};
+async function viewLogins() {
+  const q = hashQuery();
+  const f = { user: q.get('user') || '', company: q.get('company') || '', kind: q.get('kind') || '', days: q.get('days') || '7' };
+  const params = new URLSearchParams({ days: f.days });
+  if (f.user) params.set('user_id', f.user); if (f.company) params.set('company_id', f.company); if (f.kind) params.set('kind', f.kind);
+  const [{ events, days }, users, { companies }] = await Promise.all([
+    api('GET', `/api/login-activity?${params}`), api('GET', '/api/users'), api('GET', '/api/companies'),
+  ]);
+  const logins = events.filter((e) => e.kind === 'login');
+  const failed = events.filter((e) => e.kind === 'failed' || e.kind === 'blocked');
+  // active people (in the chosen company / person) with no sign-in in this period
+  const inScope = users.filter((u) => u.active && (!f.company || String(u.company_id) === f.company) && (!f.user || String(u.id) === f.user));
+  const signedIn = new Set(logins.map((e) => e.user_id));
+  const never = f.kind && f.kind !== 'login' ? [] : inScope.filter((u) => !signedIn.has(u.id));
+  const periodLabel = { 1: 'last 24 hours', 7: 'last 7 days', 30: 'last 30 days', 90: 'last 90 days', 180: 'last 180 days' }[days] || `last ${days} days`;
+  const sel = (id, opts, val) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  shell(`
+    <div class="page-head"><div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Login activity' }])}<h1>Login activity</h1>
+      <div class="muted">Who signed in, when, and from which device. Kept for 180 days.</div></div>
+      ${events.length ? '<button type="button" class="ghost" id="lcsv">⬇ Download CSV</button>' : ''}
+    </div>
+    <div class="panel tm-filters" style="padding:14px">
+      ${sel('lu', [['', 'Everyone'], ...users.map((u) => [u.id, `${u.name}${u.company_name ? ` — ${u.company_name}` : ''}`])], f.user)}
+      ${sel('lc', [['', 'All companies'], ...companies.map((c) => [c.id, c.name])], f.company)}
+      ${sel('lk', [['', 'All events'], ['login', 'Sign-ins'], ['failed', 'Wrong passwords'], ['blocked', 'Tried while inactive'], ['logout', 'Sign-outs']], f.kind)}
+      ${sel('ld', [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [180, 'Last 180 days']], String(days))}
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Sign-ins</div><div class="kpi-num">${logins.length}</div><div class="small muted">${periodLabel}</div></div>
+      <div class="kpi"><div class="kpi-label">People signed in</div><div class="kpi-num">${signedIn.size}<span>/ ${inScope.length}</span></div><div class="small muted">active accounts</div></div>
+      <div class="kpi"><div class="kpi-label">Failed attempts</div><div class="kpi-num">${failed.length}</div><div class="small muted">wrong password or inactive</div></div>
+      <div class="kpi"><div class="kpi-label">Not signed in</div><div class="kpi-num">${never.length}</div><div class="small muted">${periodLabel}</div></div>
+    </div>
+    <div class="side-layout">
+      <div class="panel" style="padding:0">
+        ${events.length ? `<table><thead><tr><th>When</th><th>Person</th><th>Event</th><th>Device</th></tr></thead><tbody>
+        ${events.map((e) => `<tr><td class="small"><b>${esc(fmtTime(e.at))}</b><div class="muted">${timeAgo(e.at)}</div></td>
+          <td><a href="#/admin/logins?user=${e.user_id}&days=${days}"><b>${esc(e.name)}</b></a>${e.designation ? `<div class="small designation">${esc(e.designation)}</div>` : ''}<div class="small muted">${esc(e.company_name || ROLE_LABEL[e.role] || '')}</div></td>
+          <td><span class="badge ${LOGIN_KIND[e.kind][1]}">${LOGIN_KIND[e.kind][0]}</span></td>
+          <td class="small">${esc(e.device)}<div class="muted">${esc(e.ip || '')}</div></td></tr>`).join('')}
+        </tbody></table>${events.length >= 1000 ? '<div class="help" style="padding:10px 14px">Showing the newest 1,000 events. Pick a shorter period or one person to see the rest.</div>' : ''}`
+        : `<div class="empty" style="border:0">No login activity in the ${periodLabel}${f.user || f.company || f.kind ? ' for this filter' : ''}.</div>`}
+      </div>
+      <div class="panel">
+        <h2>Not signed in</h2>
+        <div class="small muted" style="margin-bottom:10px">Active accounts with no sign-in in the ${periodLabel}.</div>
+        ${never.length ? never.map((u) => `<div style="margin-bottom:8px"><b>${esc(u.name)}</b><div class="small muted">${esc([u.company_name, u.department_name].filter(Boolean).join(' / ') || ROLE_LABEL[u.role])}</div>
+          <div class="small muted">Last login: ${u.last_login ? esc(fmtTime(u.last_login)) : 'never'}</div></div>`).join('') : '<div class="small muted">Everyone signed in. 🎉</div>'}
+      </div>
+    </div>`);
+  const apply = () => {
+    const p = new URLSearchParams();
+    for (const [k, id] of [['user', '#lu'], ['company', '#lc'], ['kind', '#lk'], ['days', '#ld']]) if (qs(id).value) p.set(k, qs(id).value);
+    go(`#/admin/logins?${p}`);
+  };
+  for (const id of ['#lu', '#lc', '#lk', '#ld']) qs(id).onchange = apply;
+  if (qs('#lcsv')) qs('#lcsv').onclick = () => {
+    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [['When', 'Name', 'Email', 'Company', 'Event', 'Device', 'IP'],
+      ...events.map((e) => [fmtTime(e.at), e.name, e.email, e.company_name || '', LOGIN_KIND[e.kind][0], e.device, e.ip])].map((l) => l.map(cell).join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+    a.download = `login-activity-${S.today}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 }
 
@@ -1049,6 +1245,7 @@ const ROUTES = [
   [/^#\/admin\/departments$/, viewAdminDepts, 'forms'],
   [/^#\/admin\/dept\/(new|\d+)$/, viewDeptEditor, 'forms'],
   [/^#\/admin\/users$/, viewUsers, 'users'],
+  [/^#\/admin\/logins$/, viewLogins, 'users'],
   [/^#\/account$/, viewAccount],
 ];
 async function router() {

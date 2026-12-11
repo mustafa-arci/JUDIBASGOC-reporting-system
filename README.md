@@ -94,3 +94,5 @@ Creating the first Super Admin needs the one-time setup code (as on Netlify).
 
 - PDFs use a built-in font that covers English/Western letters; Urdu text would show as "?".
 - @tags match people by their full name as typed from the @ list.
+- **Login activity** (Super Admin & HR): every sign-in, wrong password and sign-out with time, device and IP, kept 180 days (`login_events` table).
+- **Team members**: search & filters, one-click Activate / Deactivate, and **Bulk add** (paste lines or load a CSV: Full name, Email, Designation, Department, Password).
