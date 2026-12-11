@@ -71,7 +71,8 @@ function writeReport(doc, r) {
   const who = [r.user_designation, ROLE_LABEL[r.user_role], r.company_name, r.department_name].filter(Boolean).join('  ·  ');
   doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(clean(who), MARGIN + 11, y0 + 20, { width: w * 0.62, lineBreak: false, ellipsis: true });
   doc.font('Helvetica-Bold').fontSize(9).fillColor(NAVY).text(fmtDate(r.report_date), MARGIN + w * 0.6, y0 + 6, { width: w * 0.4 - 10, align: 'right', lineBreak: false });
-  const right = [status ? '' : null, `Sent ${fmtTime(r.created_at)}${r.updated_at !== r.created_at ? ` · edited ${fmtTime(r.updated_at)}` : ''}`].filter((x) => x !== null).join('');
+  const unanswered = r.fields.filter((f) => f.type !== 'section' && !clean(answerText(f, r.data[f.id])).trim()).length;
+  const right = `Sent ${fmtTime(r.created_at)}${r.updated_at !== r.created_at ? ` · edited ${fmtTime(r.updated_at)}` : ''}${unanswered ? ` · ${unanswered} unanswered` : ''}`;
   if (status) {
     doc.font('Helvetica-Bold').fontSize(7.5);
     const sw = doc.widthOfString(clean(status)) + 12; const sx = MARGIN + w - 10 - sw;
@@ -102,17 +103,19 @@ function writeReport(doc, r) {
         doc.font('Helvetica-Bold').fontSize(6.8).fillColor(MUTED).text(c.label, x, y, { width: colW, characterSpacing: 0.2 });
         doc.font(c.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(c.color || NAVY).text(c.value, x, doc.y + 1.5, { width: colW });
       });
-      doc.x = MARGIN; doc.y = y + h + 6;
+      doc.x = MARGIN; doc.y = y + h + 5;
     }
   };
   const fullWidth = (label, body, extra) => {
     flush();
     doc.font('Helvetica-Bold').fontSize(6.8); const lh = doc.heightOfString(label, { width: w });
-    ensureSpace(doc, lh + 14);
+    doc.font('Helvetica').fontSize(9); const bh = doc.heightOfString(body, { width: w, lineGap: 1 });
+    ensureSpace(doc, lh + (bh < 220 ? bh : 14) + 4); // keep a block's lines together (very long ones may split)
+    doc.font('Helvetica-Bold').fontSize(6.8);
     doc.fillColor(MUTED).text(label, MARGIN, doc.y, { width: w, characterSpacing: 0.2 });
     doc.font('Helvetica').fontSize(9).fillColor(NAVY).text(body, MARGIN, doc.y + 1.5, { width: w, lineGap: 1 });
     if (extra) extra();
-    doc.y += 5;
+    doc.y += 4;
   };
 
   let skipped = 0; let pendingSection = null;
@@ -124,10 +127,10 @@ function writeReport(doc, r) {
     if (pendingSection) { // a section heading only when something under it was answered
       flush();
       ensureSpace(doc, 34);
-      doc.y += 3;
+      doc.y += 2;
       doc.font('Helvetica-Bold').fontSize(9).fillColor(VIOLET).text(clean(pendingSection).toUpperCase(), MARGIN, doc.y, { width: w, characterSpacing: 0.5 });
       const ly = doc.y + 1.5; doc.save().moveTo(MARGIN, ly).lineTo(MARGIN + w, ly).lineWidth(0.6).strokeColor('#eadcff').stroke().restore();
-      doc.y = ly + 5; pendingSection = null;
+      doc.y = ly + 4; pendingSection = null;
     }
     const label = clean(f.label).toUpperCase();
     const done = (r.done || []).filter((x) => x.field_id === f.id);
@@ -145,7 +148,6 @@ function writeReport(doc, r) {
     }
   }
   flush();
-  if (skipped) { ensureSpace(doc, 12); doc.font('Helvetica-Oblique').fontSize(7).fillColor('#a9a7c0').text(`${skipped} question${skipped === 1 ? '' : 's'} not answered`, MARGIN, doc.y, { width: w }); }
 }
 
 // shorten text with "..." so it fits one table cell (uses the current font/size)
@@ -201,16 +203,14 @@ function newDoc(title) {
 }
 function safeName(s) { return String(s).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'report'; }
 
-// Stream a single report.
+// Stream a single report, in the same company layout as the combined PDFs (title, summary row, report).
 function sendReportPdf(res, r) {
-  const doc = newDoc(`${r.user_name} - ${r.report_date}`);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${safeName(`${r.user_name}-${r.report_date}`)}.pdf"`);
-  doc.pipe(res);
-  pageHeader(doc, 'Daily Report', `${r.company_name}  ·  ${r.department_name}`);
-  writeReport(doc, r);
-  footers(doc);
-  doc.end();
+  sendReportsPdf(res, {
+    title: `${r.company_name} - Daily Report`,
+    subtitle: `${r.department_name}  ·  ${r.user_name}  ·  ${fmtDate(r.report_date)}`,
+    filename: `${r.user_name}-${r.report_date}`,
+    reports: [r],
+  });
 }
 // Stream several reports: a compact summary table, then the reports one after another (no page per report).
 function sendReportsPdf(res, { title, subtitle, filename, reports }) {
