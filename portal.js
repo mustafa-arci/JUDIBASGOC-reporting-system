@@ -69,6 +69,7 @@ async function createSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   await db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', [token, userId, Date.now() + SESSION_DAYS * 864e5]);
   res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${isHttps(req) ? '; Secure' : ''}`);
+  try { await setPresence(userId); } catch (e) { console.error('presence not saved:', e.message); } // a fresh sign-in is not also a "visit"
 }
 // ---------- login activity ----------
 function deviceName(ua = '') {
@@ -89,6 +90,28 @@ async function logLoginEvent(req, userId, kind) {
       await db.run('DELETE FROM login_events WHERE at < ?', [new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 19).replace('T', ' ')]);
     }
   } catch (e) { console.error('login activity not saved:', e.message); } // never block a sign-in over this
+}
+
+// presence: when each person was last active. Written at most every 2 minutes per person; someone coming
+// back after 30+ minutes away (still logged in, so no new sign-in) gets an "Opened the portal" event.
+const PRESENCE_EVERY = 2 * 60e3, VISIT_GAP = 30 * 60e3;
+const presenceSeen = new Map(); // user id -> last time this server wrote their presence
+const utcSql = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+async function notePresence(req) {
+  const id = req.user.id; const now = Date.now();
+  if (now - (presenceSeen.get(id) || 0) < PRESENCE_EVERY) return;
+  presenceSeen.set(id, now);
+  try {
+    const p = await db.get('SELECT last_seen FROM user_presence WHERE user_id = ?', [id]);
+    const last = p ? Date.parse(p.last_seen.replace(' ', 'T') + 'Z') : 0;
+    if (now - last > VISIT_GAP && !req.path.startsWith('/api/login')) await logLoginEvent(req, id, 'visit');
+    await setPresence(id, now);
+  } catch (e) { console.error('presence not saved:', e.message); }
+}
+async function setPresence(id, now = Date.now()) {
+  presenceSeen.set(id, now);
+  await db.run(`INSERT INTO user_presence (user_id, last_seen) VALUES (?, ?)
+    ON CONFLICT (user_id) DO UPDATE SET last_seen = excluded.last_seen`, [id, utcSql(now)]);
 }
 
 const deptRow = (d) => (d ? { ...d, fields: JSON.parse(d.fields || '[]') } : null);
@@ -484,7 +507,7 @@ function createApp({ serveStatic = true } = {}) {
       const s = await db.get(`SELECT s.expires_at, s.user_id, u.*, c.name AS company_name, d.name AS department_name
         FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN companies c ON c.id = u.company_id LEFT JOIN departments d ON d.id = u.department_id
         WHERE s.token = ?`, [token]);
-      if (s && Number(s.expires_at) > Date.now() && s.active) { req.user = publicUser(s); req.sid = token; }
+      if (s && Number(s.expires_at) > Date.now() && s.active) { req.user = publicUser(s); req.sid = token; await notePresence(req); }
       else if (s) await db.run('DELETE FROM sessions WHERE token = ?', [token]);
     }
     next();
@@ -667,6 +690,28 @@ function createApp({ serveStatic = true } = {}) {
     await db.run('UPDATE departments SET fields = ? WHERE id = ?', [JSON.stringify(fields), dept.id]);
     res.json(await getDept(dept.id));
   });
+  // delete reports (Super Admin only): one, or many at once from the Reports page. Can't be undone.
+  const deleteReports = async (req, ids) => {
+    ids = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 1000);
+    if (!ids.length) return 0;
+    const marks = ids.map(() => '?').join(',');
+    const found = await db.all(`SELECT r.id, r.report_date, u.name FROM reports r JOIN users u ON u.id = r.user_id WHERE r.id IN (${marks})`, ids);
+    if (!found.length) return 0;
+    await db.run(`DELETE FROM pending_done WHERE report_id IN (${marks})`, ids);
+    await db.run(`DELETE FROM reports WHERE id IN (${marks})`, ids);
+    console.log(`[reports deleted] by ${req.user.email}: ${found.map((r) => `#${r.id} ${r.name} ${r.report_date}`).join('; ')}`);
+    return found.length;
+  };
+  app.delete('/api/reports/:id', superOnly, async (req, res) => {
+    const n = await deleteReports(req, [req.params.id]);
+    if (!n) return bad(res, 'Report not found', 404);
+    res.json({ ok: true, deleted: n });
+  });
+  app.post('/api/reports/delete', superOnly, async (req, res) => {
+    const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
+    if (!ids.length) return bad(res, 'Choose at least one report');
+    res.json({ ok: true, deleted: await deleteReports(req, ids) });
+  });
   app.delete('/api/departments/:id', superOnly, async (req, res) => {
     const id = Number(req.params.id);
     const reports = (await db.get('SELECT COUNT(*) AS c FROM reports WHERE department_id = ?', [id])).c;
@@ -685,8 +730,10 @@ function createApp({ serveStatic = true } = {}) {
     if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
     if (req.user.role !== 'super_admin') where.push(`u.role NOT IN (${SECRET_ROLES.map((r) => `'${r}'`).join(',')})`);
     const last = new Map((await db.all("SELECT user_id, MAX(at) AS at FROM login_events WHERE kind = 'login' GROUP BY user_id")).map((r) => [r.user_id, r.at]));
+    const seen = new Map((await db.all('SELECT user_id, last_seen FROM user_presence')).map((r) => [r.user_id, r.last_seen]));
+    const signedIn = new Set((await db.all('SELECT DISTINCT user_id FROM sessions WHERE expires_at > ?', [Date.now()])).map((r) => r.user_id));
     res.json((await db.all(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.name`, args))
-      .map((u) => ({ ...publicUser(u), last_login: last.get(u.id) || null, can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
+      .map((u) => ({ ...publicUser(u), last_login: last.get(u.id) || null, last_seen: seen.get(u.id) || null, signed_in: signedIn.has(u.id), can_edit: req.user.role === 'super_admin' || hrMayManage(u.role) })));
   });
   // login activity: sign-ins, failed sign-ins and sign-outs, newest first
   app.get('/api/login-activity', userAdmin, async (req, res) => {
@@ -694,13 +741,13 @@ function createApp({ serveStatic = true } = {}) {
     if (req.user.role !== 'super_admin') where.push(`u.role NOT IN (${SECRET_ROLES.map((r) => `'${r}'`).join(',')})`);
     if (req.query.user_id) { where.push('e.user_id = ?'); args.push(Number(req.query.user_id)); }
     if (req.query.company_id) { where.push('u.company_id = ?'); args.push(Number(req.query.company_id)); }
-    if (['login', 'failed', 'blocked', 'logout'].includes(req.query.kind)) { where.push('e.kind = ?'); args.push(req.query.kind); }
+    if (['login', 'visit', 'failed', 'blocked', 'logout'].includes(req.query.kind)) { where.push('e.kind = ?'); args.push(req.query.kind); }
     const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 180);
     where.push('e.at >= ?'); args.push(new Date(Date.now() - days * 864e5).toISOString().slice(0, 19).replace('T', ' '));
     const events = await db.all(`SELECT e.id, e.user_id, e.kind, e.at, e.ip, e.device, u.name, u.email, u.role, u.designation, c.name AS company_name
       FROM login_events e JOIN users u ON u.id = e.user_id LEFT JOIN companies c ON c.id = u.company_id
       WHERE ${where.join(' AND ')} ORDER BY e.at DESC, e.id DESC LIMIT 1000`, args);
-    res.json({ days, events });
+    res.json({ days, events, now: utcSql(Date.now()) });
   });
   app.post('/api/users', userAdmin, async (req, res) => {
     const b = req.body || {};
@@ -790,7 +837,7 @@ function createApp({ serveStatic = true } = {}) {
     const v = visClause(req.user);
     const r = await db.get(`${REPORT_SELECT} WHERE r.id = ? AND ${v.sql}`, [Number(req.params.id), ...v.args]);
     if (!r) return bad(res, 'Report not found, or you are not allowed to see it', 404);
-    res.json(reportOut(r));
+    res.json({ ...reportOut(r), done: await doneNotes(r.id) });
   });
 
   // --- Dashboard: one call with everything the home screen needs ---
@@ -875,6 +922,9 @@ function createApp({ serveStatic = true } = {}) {
     res.json(out);
   });
 
+  // who marked which tagged line done, with their "what was done" note (shown on the report)
+  const doneNotes = async (reportId) => db.all(`SELECT p.field_id, p.note, p.done_at, u.id AS user_id, u.name, u.designation
+    FROM pending_done p JOIN users u ON u.id = p.user_id WHERE p.report_id = ? ORDER BY p.done_at`, [reportId]);
   app.get('/api/pending', auth, async (req, res) => res.json(await pendingOnMe(req.user)));
   // people I can @mention (for the autocomplete)
   app.get('/api/mentionable', auth, async (req, res) => {
@@ -884,13 +934,16 @@ function createApp({ serveStatic = true } = {}) {
   // mark a pending item as done (or undo) - allowed if I can see the report or the answer @mentions me
   app.post('/api/pending/done', auth, async (req, res) => {
     const { report_id, field_id, undo } = req.body || {};
+    const note = String((req.body || {}).note || '').trim().replace(/\r\n?/g, '\n').slice(0, 1000);
+    if (!undo && note.length < 3) return bad(res, 'Write a short note on what was done before marking it done.');
     const v = visClause(req.user);
     const r = await db.get(`${REPORT_SELECT} WHERE r.id = ?`, [Number(report_id)]);
     const visible = r && await db.get(`${REPORT_SELECT} WHERE r.id = ? AND ${v.sql}`, [r.id, ...v.args]);
     const mentioned = r && mentionIds(answerText(JSON.parse(r.data)[field_id])).includes(req.user.id);
     if (!r || !(visible || mentioned) || !JSON.parse(r.fields_snapshot).some((f) => f.id === field_id)) return bad(res, 'Item not found', 404);
     if (undo) await db.run('DELETE FROM pending_done WHERE user_id = ? AND report_id = ? AND field_id = ?', [req.user.id, r.id, field_id]);
-    else await db.run('INSERT INTO pending_done (user_id, report_id, field_id, done_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [req.user.id, r.id, field_id, nowUtc()]);
+    else await db.run(`INSERT INTO pending_done (user_id, report_id, field_id, done_at, note) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, report_id, field_id) DO UPDATE SET note = excluded.note, done_at = excluded.done_at`, [req.user.id, r.id, field_id, nowUtc(), note]);
     res.json({ ok: true });
   });
 
@@ -909,21 +962,28 @@ function createApp({ serveStatic = true } = {}) {
     const v = visClause(req.user);
     const r = await db.get(`${REPORT_SELECT} WHERE r.id = ? AND ${v.sql}`, [Number(req.params.id), ...v.args]);
     if (!r) return bad(res, 'Report not found, or you are not allowed to see it', 404);
-    await sendReportPdf(res, reportOut(r));
+    await sendReportPdf(res, { ...reportOut(r), done: await doneNotes(r.id) });
   });
+  // combined PDFs: attach the "what was done" notes to every report
+  const withDone = async (reports) => {
+    if (!reports.length) return reports;
+    const rows = await db.all(`SELECT p.report_id, p.field_id, p.note, p.done_at, u.name FROM pending_done p JOIN users u ON u.id = p.user_id
+      WHERE p.report_id IN (${reports.map(() => '?').join(',')}) ORDER BY p.done_at`, reports.map((r) => r.id));
+    return reports.map((r) => ({ ...r, done: rows.filter((x) => x.report_id === r.id) }));
+  };
   app.get('/api/departments/:id/export.pdf', auth, async (req, res) => {
     const d = await getDept(req.params.id);
     if (!d) return bad(res, 'Department not found', 404);
     if (!canViewDept(req.user, d)) return bad(res, 'Not allowed', 403);
     const range = pdfRange(req.query);
-    const reports = (await queryReports(req.user, { from: range.from, to: range.to, user_id: req.query.user_id, department_id: d.id })).sort(byDateDeptName);
+    const reports = await withDone((await queryReports(req.user, { from: range.from, to: range.to, user_id: req.query.user_id, department_id: d.id })).sort(byDateDeptName));
     await sendReportsPdf(res, { title: `${d.name} - Daily Reports`, subtitle: `${d.company_name}  ·  ${range.label}`, filename: `${d.company_name}-${d.name}-${range.from}${range.to !== range.from ? '-to-' + range.to : ''}`, reports });
   });
   // any filter combination from the Reports page: company / department / person / dates
   app.get('/api/reports.pdf', auth, async (req, res) => {
     const range = pdfRange(req.query);
     const q = { from: range.from, to: range.to, company_id: req.query.company_id, department_id: req.query.department_id, user_id: req.query.user_id };
-    const reports = (await queryReports(req.user, q)).sort(byDateDeptName);
+    const reports = await withDone((await queryReports(req.user, q)).sort(byDateDeptName));
     const parts = [];
     if (q.company_id) { const c = await db.get('SELECT name FROM companies WHERE id = ?', [Number(q.company_id)]); if (c) parts.push(c.name); }
     if (q.department_id) { const d = await db.get('SELECT name FROM departments WHERE id = ?', [Number(q.department_id)]); if (d) parts.push(d.name); }
@@ -936,7 +996,7 @@ function createApp({ serveStatic = true } = {}) {
     if (!c) return bad(res, 'Company not found', 404);
     if (!canViewCompany(req.user, c.id)) return bad(res, 'Not allowed', 403);
     const range = pdfRange(req.query);
-    const reports = (await queryReports(req.user, { from: range.from, to: range.to, company_id: c.id })).sort(byDateDeptName);
+    const reports = await withDone((await queryReports(req.user, { from: range.from, to: range.to, company_id: c.id })).sort(byDateDeptName));
     await sendReportsPdf(res, { title: `${c.name} - Daily Reports`, subtitle: range.label, filename: `${c.name}-${range.from}${range.to !== range.from ? '-to-' + range.to : ''}`, reports });
   });
   app.get('/api/departments/:id/export.csv', auth, async (req, res) => {

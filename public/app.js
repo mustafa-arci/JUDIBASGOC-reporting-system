@@ -470,12 +470,29 @@ async function viewDashboard() {
     <div class="panel"><div class="panel-head"><h2>Recent activity</h2>${d.me ? '<a class="small" href="#/my">My reports →</a>' : ''}</div>${recent}</div>
   `);
   qs('#d').onchange = (e) => go(`#/dashboard?date=${e.target.value}`);
-  qsa('.done-btn').forEach((b) => (b.onclick = async () => {
-    b.disabled = true;
-    try {
-      await api('POST', '/api/pending/done', { report_id: Number(b.dataset.r), field_id: b.dataset.f });
-      toast('Marked as done ✓'); router();
-    } catch (er) { toast(er.message, true); b.disabled = false; }
+  // "✓ Done" asks for a short note on what was done (required) before it's marked done
+  qsa('.done-btn').forEach((b) => (b.onclick = () => {
+    const item = b.closest('.pend-item');
+    if (item.querySelector('.done-form')) return item.querySelector('textarea').focus();
+    b.style.display = 'none';
+    item.insertAdjacentHTML('beforeend', `<form class="done-form">
+      <label class="f" style="margin:0"><span>What was done? <span class="req">*</span></span>
+        <textarea rows="2" required minlength="3" maxlength="1000" placeholder="e.g. Sent the portfolio samples to Emma by email"></textarea></label>
+      <div class="err"></div>
+      <div class="actions" style="margin:6px 0 0"><button class="sm">✓ Mark done</button><button type="button" class="ghost sm cancel">Cancel</button></div>
+    </form>`);
+    const form = item.querySelector('.done-form'); const ta = form.querySelector('textarea'); ta.focus();
+    form.querySelector('.cancel').onclick = () => { form.remove(); b.style.display = ''; };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const note = ta.value.trim();
+      if (note.length < 3) { form.querySelector('.err').textContent = 'Write a short note on what was done.'; return ta.focus(); }
+      form.querySelector('button').disabled = true;
+      try {
+        await api('POST', '/api/pending/done', { report_id: Number(b.dataset.r), field_id: b.dataset.f, note });
+        toast('Marked as done ✓'); router();
+      } catch (er) { form.querySelector('.err').textContent = er.message; form.querySelector('button').disabled = false; }
+    };
   }));
   bindChart();
   const sa = qs('#showAll'); if (sa) sa.onclick = () => { qs('.miss').classList.remove('collapsed'); sa.remove(); };
@@ -532,8 +549,10 @@ async function viewReports() {
     </form>
     <div class="result-line"><b>${reports.length}</b> report${reports.length === 1 ? '' : 's'}${others ? ` from <b>${people_}</b> ${people_ === 1 ? 'person' : 'people'}` : ''} · ${range}${chosen.length ? ' · ' + chosen.map((c) => `<span class="badge">${esc(c)}</span>`).join(' ') : ''}</div>
     <div class="panel table-wrap" style="padding:0">
-      ${reports.length ? `<table><thead><tr><th>Date</th>${others ? '<th>Person</th>' : ''}<th>${multiCompany ? 'Company / Department' : 'Department'}</th><th>Summary</th><th></th></tr></thead><tbody>
-        ${reports.map((r) => `<tr class="click" data-id="${r.id}"><td style="white-space:nowrap">${fmtDate(r.report_date)}</td>
+      ${reports.length ? `${isSuper() ? `<div class="del-bar"><label class="check"><input type="checkbox" id="selall"> <span>Select all ${reports.length}</span></label>
+          <button type="button" class="ghost sm danger" id="delsel" disabled>🗑 Delete selected</button></div>` : ''}
+        <table><thead><tr>${isSuper() ? '<th style="width:28px"></th>' : ''}<th>Date</th>${others ? '<th>Person</th>' : ''}<th>${multiCompany ? 'Company / Department' : 'Department'}</th><th>Summary</th><th></th></tr></thead><tbody>
+        ${reports.map((r) => `<tr class="click" data-id="${r.id}">${isSuper() ? `<td><input type="checkbox" class="rsel" value="${r.id}" aria-label="Select report"></td>` : ''}<td style="white-space:nowrap">${fmtDate(r.report_date)}</td>
           ${others ? `<td><b>${esc(r.user_name)}</b> ${roleBadge(r.user_role)}${r.user_designation ? `<div class="small muted">${esc(r.user_designation)}</div>` : ''}</td>` : ''}
           <td>${multiCompany ? `${esc(r.company_name)}<div class="small muted">${esc(r.department_name)}</div>` : esc(r.department_name)}</td>
           <td class="trunc muted">${summary(r)}</td>
@@ -562,7 +581,25 @@ async function viewReports() {
     apply(r === 'month' ? { from: S.today.slice(0, 8) + '01', to: S.today } : { from: addDays(S.today, -Number(r)), to: S.today });
   }));
   const clear = qs('#clear'); if (clear) clear.onclick = () => apply({ company: '', dept: '', user: '' });
-  qsa('tr.click').forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest('a')) go(`#/report/${tr.dataset.id}`); }));
+  qsa('tr.click').forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest('a, input, label') && !e.target.querySelector?.('.rsel')) go(`#/report/${tr.dataset.id}`); }));
+  // Super Admin: select reports and delete them
+  if (qs('#delsel')) {
+    const boxes = qsa('.rsel');
+    const sync = () => {
+      const n = boxes.filter((b) => b.checked).length;
+      qs('#delsel').disabled = !n; qs('#delsel').textContent = n ? `🗑 Delete ${n} selected` : '🗑 Delete selected';
+      qs('#selall').checked = n === boxes.length; qs('#selall').indeterminate = n > 0 && n < boxes.length;
+    };
+    boxes.forEach((b) => (b.onchange = sync));
+    qs('#selall').onchange = (e) => { boxes.forEach((b) => (b.checked = e.target.checked)); sync(); };
+    qs('#delsel').onclick = async () => {
+      const ids = boxes.filter((b) => b.checked).map((b) => Number(b.value));
+      if (!confirm(`Delete ${ids.length} report${ids.length === 1 ? '' : 's'}?\n\nThis can't be undone.`)) return;
+      qs('#delsel').disabled = true;
+      try { const o = await api('POST', '/api/reports/delete', { ids }); toast(`${o.deleted} report${o.deleted === 1 ? '' : 's'} deleted`); router(); }
+      catch (er) { toast(er.message); sync(); }
+    };
+  }
 }
 
 // ---------- 1. Companies ----------
@@ -682,13 +719,21 @@ async function viewReport(id) {
       <div class="actions">
         ${mine && r.report_date === S.today ? `<a class="btn ghost sm" href="#/my">Edit my report</a>` : ''}
         <a class="btn sm" href="/api/reports/${r.id}/pdf" download>Download PDF</a>
+        ${isSuper() ? '<button type="button" class="ghost sm danger" id="rdel">🗑 Delete report</button>' : ''}
       </div>
     </div>
     <div class="panel">
-      ${r.fields.map((f) => showAnswer(f, r.data[f.id])).join('')}
+      ${r.fields.map((f) => showAnswer(f, r.data[f.id]) + (r.done || []).filter((d) => d.field_id === f.id).map((d) => `<div class="done-note">
+        <div class="small"><b>✓ Done by ${esc(d.name)}</b>${d.designation ? ` <span class="muted">· ${esc(d.designation)}</span>` : ''} <span class="muted">· ${fmtTime(d.done_at)}</span></div>
+        ${d.note ? `<div class="done-note-text">${esc(d.note)}</div>` : '<div class="small muted">No note (marked done before notes were required).</div>'}</div>`).join('')).join('')}
       <p class="small muted" style="margin:14px 0 0">Submitted ${fmtTime(r.created_at)}${r.updated_at !== r.created_at ? ` · last edited ${fmtTime(r.updated_at)}` : ''}</p>
     </div>
   `);
+  if (qs('#rdel')) qs('#rdel').onclick = async () => {
+    if (!confirm(`Delete ${r.user_name}'s report for ${fmtDate(r.report_date)}?\n\nThis can't be undone.${r.report_date === S.today ? ' They will be able to submit today\'s report again.' : ''}`)) return;
+    try { await api('DELETE', `/api/reports/${r.id}`); toast('Report deleted'); history.length > 1 ? history.back() : go(reportsHash()); }
+    catch (er) { toast(er.message); }
+  };
 }
 
 // ---------- My daily report ----------
@@ -999,7 +1044,7 @@ async function viewUsers() {
       </form>`}
     </div>
   `);
-  const row = (x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Inactive</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div><div class="small muted">Last login: ${x.last_login ? `<a href="#/admin/logins?user=${x.id}" title="${esc(fmtTime(x.last_login))}">${timeAgo(x.last_login)}</a>` : 'never'}</div></td>
+  const row = (x) => `<tr><td><b>${esc(x.name)}</b> ${x.active ? '' : '<span class="badge grey">Inactive</span>'}${x.designation ? `<div class="small designation">${esc(x.designation)}</div>` : ''}<div class="small muted">${esc(x.email)}</div><div class="small muted"><a href="#/admin/logins?user=${x.id}" class="presence-link">${presenceLine(x)}</a></div></td>
     <td>${x.company_name ? `${esc(x.company_name)}<div class="small muted">${esc(x.department_name || '')}</div>` : '<span class="muted">—</span>'}</td>
     <td>${ROLE_LABEL[x.role]}${x.role === 'observer' ? ' <span class="badge grey" title="Only you can see this person">🔒 Hidden</span>' : ''}</td>
     <td class="row-actions">${x.can_edit === false ? '<span class="small muted">view only</span>' : `<a class="btn ghost sm" href="#/admin/users?${cid ? `company=${cid}&` : ''}edit=${x.id}">Edit</a>${
@@ -1252,8 +1297,16 @@ function timeAgo(sqlUtc) {
   return fmtTime(sqlUtc).split(',')[0];
 }
 const LOGIN_KIND = {
-  login: ['Signed in', 'ok'], failed: ['Wrong password', 'warn'], blocked: ['Tried while inactive', 'warn'], logout: ['Signed out', 'grey'],
+  login: ['Signed in', 'ok'], visit: ['Opened the portal', ''], failed: ['Wrong password', 'warn'], blocked: ['Tried while inactive', 'warn'], logout: ['Signed out', 'grey'],
 };
+const ONLINE_MS = 5 * 60e3; // "online now" = active in the last 5 minutes
+const sqlMs = (t) => (t ? Date.parse(t.replace(' ', 'T') + 'Z') : 0);
+const isOnlineNow = (u) => u.active && u.signed_in && Date.now() - sqlMs(u.last_seen) < ONLINE_MS; // signed out = offline at once
+function presenceLine(u) {
+  if (isOnlineNow(u)) return '<span class="online-dot"></span><b class="online-txt">Online now</b>';
+  if (u.last_seen) return `Last active <span title="${esc(fmtTime(u.last_seen))}">${timeAgo(u.last_seen)}</span>`;
+  return u.last_login ? `Last login ${timeAgo(u.last_login)}` : 'Not seen yet';
+}
 async function viewLogins() {
   const q = hashQuery();
   const f = { user: q.get('user') || '', company: q.get('company') || '', kind: q.get('kind') || '', days: q.get('days') || '7' };
@@ -1264,28 +1317,33 @@ async function viewLogins() {
   ]);
   const logins = events.filter((e) => e.kind === 'login');
   const failed = events.filter((e) => e.kind === 'failed' || e.kind === 'blocked');
-  // active people (in the chosen company / person) with no sign-in in this period
+  const since = Date.now() - days * 864e5;
+  // accounts in the chosen company / person; "active" = signed in, opened the portal or was seen in this period
   const inScope = users.filter((u) => u.active && (!f.company || String(u.company_id) === f.company) && (!f.user || String(u.id) === f.user));
-  const signedIn = new Set(logins.map((e) => e.user_id));
-  const never = f.kind && f.kind !== 'login' ? [] : inScope.filter((u) => !signedIn.has(u.id));
+  const activeIds = new Set([...events.filter((e) => e.kind === 'login' || e.kind === 'visit').map((e) => e.user_id),
+    ...inScope.filter((u) => sqlMs(u.last_seen) >= since).map((u) => u.id)]);
+  const online = inScope.filter(isOnlineNow).sort((a, b) => sqlMs(b.last_seen) - sqlMs(a.last_seen));
+  const notActive = inScope.filter((u) => !activeIds.has(u.id));
   const periodLabel = { 1: 'last 24 hours', 7: 'last 7 days', 30: 'last 30 days', 90: 'last 90 days', 180: 'last 180 days' }[days] || `last ${days} days`;
   const sel = (id, opts, val) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const who = (u) => esc([u.company_name, u.department_name].filter(Boolean).join(' / ') || ROLE_LABEL[u.role]);
+  const person = (u, muted) => `<div style="margin-bottom:8px"><b>${esc(u.name)}</b><div class="small muted">${who(u)}</div><div class="small ${muted ? 'muted' : ''}">${presenceLine(u)}</div></div>`;
   shell(`
     <div class="page-head"><div>${crumbs([{ label: isSuper() ? 'Super Admin' : 'HR' }, { label: 'Login activity' }])}<h1>Login activity</h1>
-      <div class="muted">Who signed in, when, and from which device. Kept for 180 days.</div></div>
+      <div class="muted">Who is online, who signed in or opened the portal, when, and from which device. Kept for 180 days.</div></div>
       ${events.length ? '<button type="button" class="ghost" id="lcsv">⬇ Download CSV</button>' : ''}
     </div>
     <div class="panel tm-filters" style="padding:14px">
       ${sel('lu', [['', 'Everyone'], ...users.map((u) => [u.id, `${u.name}${u.company_name ? ` — ${u.company_name}` : ''}`])], f.user)}
       ${sel('lc', [['', 'All companies'], ...companies.map((c) => [c.id, c.name])], f.company)}
-      ${sel('lk', [['', 'All events'], ['login', 'Sign-ins'], ['failed', 'Wrong passwords'], ['blocked', 'Tried while inactive'], ['logout', 'Sign-outs']], f.kind)}
+      ${sel('lk', [['', 'All events'], ['login', 'Sign-ins'], ['visit', 'Opened the portal'], ['failed', 'Wrong passwords'], ['blocked', 'Tried while inactive'], ['logout', 'Sign-outs']], f.kind)}
       ${sel('ld', [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [180, 'Last 180 days']], String(days))}
     </div>
     <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Online now</div><div class="kpi-num">${online.length}</div><div class="small muted">active in the last 5 min</div></div>
+      <div class="kpi"><div class="kpi-label">People active</div><div class="kpi-num">${activeIds.size}<span>/ ${inScope.length}</span></div><div class="small muted">${periodLabel}</div></div>
       <div class="kpi"><div class="kpi-label">Sign-ins</div><div class="kpi-num">${logins.length}</div><div class="small muted">${periodLabel}</div></div>
-      <div class="kpi"><div class="kpi-label">People signed in</div><div class="kpi-num">${signedIn.size}<span>/ ${inScope.length}</span></div><div class="small muted">active accounts</div></div>
       <div class="kpi"><div class="kpi-label">Failed attempts</div><div class="kpi-num">${failed.length}</div><div class="small muted">wrong password or inactive</div></div>
-      <div class="kpi"><div class="kpi-label">Not signed in</div><div class="kpi-num">${never.length}</div><div class="small muted">${periodLabel}</div></div>
     </div>
     <div class="side-layout">
       <div class="panel" style="padding:0">
@@ -1295,13 +1353,18 @@ async function viewLogins() {
           <td><span class="badge ${LOGIN_KIND[e.kind][1]}">${LOGIN_KIND[e.kind][0]}</span></td>
           <td class="small">${esc(e.device)}<div class="muted">${esc(e.ip || '')}</div></td></tr>`).join('')}
         </tbody></table>${events.length >= 1000 ? '<div class="help" style="padding:10px 14px">Showing the newest 1,000 events. Pick a shorter period or one person to see the rest.</div>' : ''}`
-        : `<div class="empty" style="border:0">No login activity in the ${periodLabel}${f.user || f.company || f.kind ? ' for this filter' : ''}.</div>`}
+        : `<div class="empty" style="border:0">No activity recorded in the ${periodLabel}${f.user || f.company || f.kind ? ' for this filter' : ''} yet.</div>`}
       </div>
-      <div class="panel">
-        <h2>Not signed in</h2>
-        <div class="small muted" style="margin-bottom:10px">Active accounts with no sign-in in the ${periodLabel}.</div>
-        ${never.length ? never.map((u) => `<div style="margin-bottom:8px"><b>${esc(u.name)}</b><div class="small muted">${esc([u.company_name, u.department_name].filter(Boolean).join(' / ') || ROLE_LABEL[u.role])}</div>
-          <div class="small muted">Last login: ${u.last_login ? esc(fmtTime(u.last_login)) : 'never'}</div></div>`).join('') : '<div class="small muted">Everyone signed in. 🎉</div>'}
+      <div>
+        <div class="panel">
+          <h2>🟢 Online now</h2>
+          ${online.length ? online.map((u) => person(u, false)).join('') : '<div class="small muted">Nobody right now.</div>'}
+        </div>
+        <div class="panel">
+          <h2>Not active</h2>
+          <div class="small muted" style="margin-bottom:10px">Active accounts with no activity in the ${periodLabel}.</div>
+          ${notActive.length ? notActive.map((u) => person(u, true)).join('') : '<div class="small muted">Everyone was active. 🎉</div>'}
+        </div>
       </div>
     </div>`);
   const apply = () => {

@@ -88,6 +88,13 @@ function writeReport(doc, r) {
       doc.font('Helvetica-Bold').fontSize(8.5).fillColor(MUTED).text(clean(f.label).toUpperCase(), MARGIN, doc.y, { width: w, characterSpacing: 0.3 });
       doc.moveDown(0.15);
       doc.font('Helvetica').fontSize(11).fillColor(NAVY).text(a, MARGIN, doc.y, { width: w, lineGap: 2 });
+      // tagged people who marked this done, with their note on what was done
+      for (const d of (r.done || []).filter((x) => x.field_id === f.id)) {
+        ensureSpace(doc, 30);
+        doc.moveDown(0.2);
+        doc.font('Helvetica-Bold').fontSize(9).fillColor('#15803d').text(`Done by ${clean(d.name)}  ·  ${fmtTime(d.done_at)}`, MARGIN + 10, doc.y, { width: w - 10 });
+        if (d.note) doc.font('Helvetica').fontSize(9.5).fillColor(NAVY).text(clean(d.note), MARGIN + 10, doc.y, { width: w - 10, lineGap: 1 });
+      }
       doc.moveDown(0.55);
     }
     doc.save().moveTo(MARGIN, doc.y - 4).lineTo(MARGIN + w, doc.y - 4).lineWidth(0.5).strokeColor(LINE).stroke().restore();

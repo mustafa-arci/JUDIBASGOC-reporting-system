@@ -77,9 +77,12 @@ const PG_SCHEMA = `
     report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
     field_id TEXT NOT NULL,
     done_at TEXT NOT NULL DEFAULT ${PG_NOW},
+    note TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, report_id, field_id)
   );
   -- sign-ins, failed sign-ins and sign-outs (kept 180 days)
+  -- "what was done" note on finished pending tasks (added later; harmless when already there)
+  ALTER TABLE pending_done ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
   CREATE TABLE IF NOT EXISTS login_events (
     id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -90,6 +93,10 @@ const PG_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_login_events_at ON login_events (at);
   CREATE INDEX IF NOT EXISTS idx_login_events_user ON login_events (user_id, at);
+  CREATE TABLE IF NOT EXISTS user_presence (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    last_seen TEXT NOT NULL
+  );
   -- databases made before the hidden "observer" role: widen the allowed roles (runs only once)
   DO $roles$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check' AND pg_get_constraintdef(oid) LIKE '%observer%') THEN
@@ -150,6 +157,7 @@ const SQLITE_SCHEMA = `
     report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
     field_id TEXT NOT NULL,
     done_at TEXT NOT NULL DEFAULT (datetime('now')),
+    note TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, report_id, field_id)
   );
   CREATE TABLE IF NOT EXISTS login_events (
@@ -162,6 +170,10 @@ const SQLITE_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_login_events_at ON login_events(at);
   CREATE INDEX IF NOT EXISTS idx_login_events_user ON login_events(user_id, at);
+  CREATE TABLE IF NOT EXISTS user_presence (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    last_seen TEXT NOT NULL
+  );
 `;
 
 // ---------- Postgres (real server via "pg", or in-memory PGlite for tests) ----------
@@ -207,6 +219,8 @@ function openSqlite() {
   // later additions to existing local databases (online, these come from netlify/database/migrations)
   const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!userCols.includes('designation')) db.exec("ALTER TABLE users ADD COLUMN designation TEXT NOT NULL DEFAULT ''");
+  const doneCols = db.prepare('PRAGMA table_info(pending_done)').all().map((c) => c.name);
+  if (!doneCols.includes('note')) db.exec("ALTER TABLE pending_done ADD COLUMN note TEXT NOT NULL DEFAULT ''");
   const deptCols = db.prepare('PRAGMA table_info(departments)').all().map((c) => c.name);
   if (!deptCols.includes('hidden_from_hr')) {
     db.exec('ALTER TABLE departments ADD COLUMN hidden_from_hr INTEGER NOT NULL DEFAULT 0');

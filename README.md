@@ -94,5 +94,7 @@ Creating the first Super Admin needs the one-time setup code (as on Netlify).
 
 - PDFs use a built-in font that covers English/Western letters; Urdu text would show as "?".
 - @tags match people by their full name as typed from the @ list.
-- **Login activity** (Super Admin & HR): every sign-in, wrong password and sign-out with time, device and IP, kept 180 days (`login_events` table).
+- **Login activity** (Super Admin & HR): who is online now (active in the last 5 minutes and still signed in), last active time, and every sign-in, "opened the portal" (back after 30+ minutes), wrong password and sign-out with time, device and IP, kept 180 days (`login_events`, `user_presence`).
+- **Pending on you**: marking a tagged task done needs a note on what was done; the note shows on the report and in its PDF.
+- **Deleting reports**: Super Admin only, from a report (🗑 Delete report) or several at once on the Reports page. Cannot be undone; each deletion is logged.
 - **Team members**: search & filters, one-click Activate / Deactivate, and **Bulk add** (download the Excel template, built live with dropdowns of your companies, their departments and roles by `public/team-template.js`, fill one person per row: Full name, Email, Designation, Company, Department, Role, Password; then upload it, or a CSV).
