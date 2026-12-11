@@ -525,12 +525,22 @@ async function viewDashboard() {
         <div class="small muted">${esc(a.department_name)}${allCompanies() ? ' · ' + esc(a.company_name) : ''}</div>
         ${a.summary ? `<div class="small feed-text">${mentionHtml(a.summary)}</div>` : ''}</div>
       </a>`).join('') : `<p class="muted small">No report ${dayWord} is marked "Needs Attention", "Off Track", "Blocked" or "Behind Target".</p>`;
-    const byDept = {};
-    d.missing.forEach((m) => { const k = allCompanies() ? `${m.company} · ${m.dept}` : m.dept; (byDept[k] ||= []).push(m); });
-    const missingHtml = missing ? Object.entries(byDept).map(([k, list]) => `
-      <div class="miss-group"><div class="small muted">${esc(k)}</div>
-        <div class="people-list">${list.map((m) => `<div class="person">${avatar(m.name, 'sm soft')}<b>${esc(m.name)}</b></div>`).join('')}</div></div>`).join('')
-      : `<p class="muted small">Everyone has submitted ${dayWord}.</p>`;
+    // one collapsible row per company (per department for single-company viewers), people grouped by department inside
+    const byTop = new Map();
+    d.missing.forEach((m) => {
+      const top = allCompanies() ? m.company : m.dept;
+      if (!byTop.has(top)) byTop.set(top, new Map());
+      const sub = allCompanies() ? m.dept : '';
+      const g = byTop.get(top); if (!g.has(sub)) g.set(sub, []); g.get(sub).push(m);
+    });
+    const missingHtml = missing ? [...byTop].map(([top, subs]) => {
+      const n = [...subs.values()].reduce((a, l) => a + l.length, 0);
+      return `<details class="miss-co" ${byTop.size === 1 ? 'open' : ''}>
+        <summary>${avatar(top, 'sq sm')}<span class="mc-name">${esc(top)}</span><span class="count-badge">${n}</span><span class="chev">${icon('right', 'sm')}</span></summary>
+        <div class="mc-body">${[...subs].map(([sub, list]) => `${sub ? `<div class="mc-dept">${esc(sub)} <span>${list.length}</span></div>` : ''}
+          <div class="people-list">${list.map((m) => `<div class="person">${avatar(m.name, 'sm')}<b>${esc(m.name)}</b></div>`).join('')}</div>`).join('')}</div>
+      </details>`;
+    }).join('') : `<p class="muted small">Everyone has submitted ${dayWord}.</p>`;
     const daysWithData = d.week.filter((w) => w.submitted).length;
 
     body = `${kpis}
@@ -542,8 +552,8 @@ async function viewDashboard() {
         </div>
         <div>
           <div class="panel"><div class="panel-head"><h2>Needs attention</h2></div>${attention}</div>
-          <div class="panel"><div class="panel-head"><h2>Not submitted yet</h2><span class="small muted">${missing} ${missing === 1 ? 'person' : 'people'}</span></div><div class="miss ${missing > 12 ? 'collapsed' : ''}">${missingHtml}</div>
-            ${missing > 12 ? '<button class="ghost sm" id="showAll" type="button">Show everyone</button>' : ''}</div>
+          <div class="panel"><div class="panel-head"><h2>Not submitted yet</h2><span class="small muted">${missing} ${missing === 1 ? 'person' : 'people'}${byTop.size > 1 ? ' · <button type="button" class="linkish" id="missAll">Open all</button>' : ''}</span></div>
+            <div class="miss">${missingHtml}</div></div>
         </div>
       </div>`;
   } else if (d.me) {
@@ -598,7 +608,12 @@ async function viewDashboard() {
     };
   }));
   bindChart();
-  const sa = qs('#showAll'); if (sa) sa.onclick = () => { qs('.miss').classList.remove('collapsed'); sa.remove(); };
+  const ma = qs('#missAll');
+  if (ma) {
+    const sync = () => { ma.textContent = qsa('.miss-co').every((x) => x.open) ? 'Close all' : 'Open all'; };
+    ma.onclick = () => { const open = ma.textContent === 'Open all'; qsa('.miss-co').forEach((x) => { x.open = open; }); sync(); };
+    qsa('.miss-co').forEach((x) => x.addEventListener('toggle', sync));
+  }
 }
 
 // ---------- Reports page: filter by company / department / person / dates ----------

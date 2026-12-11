@@ -620,3 +620,20 @@ body.drawer-open { overflow: hidden; }
   .page-head .actions { width: 100%; }
   .page-head .actions > * { flex: 1; }
 }
+
+/* "Not submitted yet": one collapsible row per company */
+.miss-co { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; background: var(--panel); }
+.miss-co summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; cursor: pointer; border-radius: 14px; }
+.miss-co summary::-webkit-details-marker { display: none; }
+.miss-co summary:hover { background: var(--hover); }
+.miss-co summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.miss-co .mc-name { flex: 1; min-width: 0; font-weight: 700; color: var(--heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.miss-co .chev { color: var(--muted); display: inline-flex; transition: transform .15s; }
+.miss-co[open] .chev { transform: rotate(90deg); }
+.miss-co[open] summary { border-bottom: 1px solid var(--line-2); border-radius: 14px 14px 0 0; }
+.miss-co .mc-body { padding: 4px 14px 14px; }
+.mc-dept { display: flex; justify-content: space-between; font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 12px 0 8px; }
+.mc-dept span { font-weight: 800; }
+.linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.linkish:hover { background: none; color: var(--accent); text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .miss-co .chev { transition: none; } }
