@@ -230,4 +230,88 @@ function sendReportsPdf(res, { title, subtitle, filename, reports }) {
   doc.end();
 }
 
-module.exports = { sendReportPdf, sendReportsPdf, fmtDate };
+// Every report-form question, company by company and department by department (Super Admin reference).
+const Q_TYPE = { text: 'Short text', textarea: 'Long text', number: 'Number', date: 'Date', time: 'Time', select: 'Dropdown (pick one)', checkboxes: 'Checkboxes (pick any)', yesno: 'Yes / No', rating: 'Rating 1-5' };
+function sendQuestionsPdf(res, { companies, filename }) {
+  const title = 'Report Form Questions';
+  const doc = newDoc(title);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeName(filename)}.pdf"`);
+  doc.pipe(res);
+  const w = width(doc);
+  const nDepts = companies.reduce((n, c) => n + c.departments.length, 0);
+  const qCount = (d) => d.fields.filter((f) => f.type !== 'section').length;
+  const nQs = companies.reduce((n, c) => n + c.departments.reduce((m, d) => m + qCount(d), 0), 0);
+  pageHeader(doc, title, `${companies.length} compan${companies.length === 1 ? 'y' : 'ies'}  ·  ${nDepts} departments  ·  ${nQs} questions  ·  as of ${fmtDate(new Date().toISOString().slice(0, 10))}`);
+
+  // contents table
+  const cols = [{ k: 'Company', w: 0.34 }, { k: 'Department', w: 0.46 }, { k: 'Questions', w: 0.2 }];
+  const row = (vals, bold, fill) => {
+    ensureSpace(doc, 15);
+    const y = doc.y;
+    if (fill) doc.save().rect(MARGIN, y - 2, w, 14).fill(fill).restore();
+    let x = MARGIN + 5;
+    vals.forEach((v, i) => {
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 7 : 8.5).fillColor(bold ? MUTED : NAVY)
+        .text(fit(doc, clean(v), cols[i].w * w - 8), x, y, { lineBreak: false });
+      x += cols[i].w * w;
+    });
+    doc.y = y + 14;
+  };
+  row(cols.map((c) => c.k.toUpperCase()), true, SOFT);
+  let i = 0;
+  for (const c of companies) {
+    if (!c.departments.length) row([c.name, '(no departments)', ''], false, i++ % 2 ? '#fbfaff' : null);
+    c.departments.forEach((d, j) => row([j ? '' : c.name, d.name, String(qCount(d))], false, i++ % 2 ? '#fbfaff' : null));
+  }
+
+  for (const c of companies) {
+    if (!c.departments.length) continue;
+    doc.addPage();
+    pageHeader(doc, c.name, `${c.departments.length} department${c.departments.length === 1 ? '' : 's'}  ·  daily report questions`);
+    c.departments.forEach((d, di) => {
+      ensureSpace(doc, 70);
+      if (di) doc.y += 8;
+      // department bar
+      const y = doc.y;
+      doc.save().roundedRect(MARGIN, y, w, 20, 3).fill(SOFT).restore();
+      doc.save().rect(MARGIN, y, 3, 20).fill(VIOLET).restore();
+      doc.font('Helvetica-Bold').fontSize(10.5).fillColor(NAVY).text(clean(d.name), MARGIN + 10, y + 5, { width: w - 120, lineBreak: false });
+      doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(`${qCount(d)} question${qCount(d) === 1 ? '' : 's'}`, MARGIN + w - 110, y + 6.5, { width: 100, align: 'right', lineBreak: false });
+      doc.y = y + 24; doc.x = MARGIN;
+      if (d.description) { doc.font('Helvetica-Oblique').fontSize(8).fillColor(MUTED).text(clean(d.description), MARGIN + 10, doc.y, { width: w - 10 }); doc.y += 3; }
+      if (!d.fields.length) { doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(MUTED).text('No questions yet.', MARGIN + 10, doc.y, { width: w - 10 }); return; }
+      let n = 0;
+      for (const f of d.fields) {
+        if (f.type === 'section') {
+          ensureSpace(doc, 34);
+          doc.y += 4;
+          doc.font('Helvetica-Bold').fontSize(8).fillColor(VIOLET).text(clean(f.label).toUpperCase(), MARGIN + 10, doc.y, { width: w - 10, characterSpacing: 0.4 });
+          doc.y += 2;
+          continue;
+        }
+        n++;
+        const notes = [Q_TYPE[f.type] || f.type];
+        if (f.required) notes.push('Required');
+        if (f.type === 'number') notes.push(f.details ? `one detail line per item${f.detailsLabel ? ` (${f.detailsLabel})` : ''}` : 'no detail lines');
+        if (f.mention) notes.push('@mention who it is pending on');
+        const extra = [];
+        if (f.options && f.options.length) extra.push('Options: ' + f.options.join('  /  '));
+        if (f.help) extra.push('Hint: ' + f.help);
+        doc.font('Helvetica-Bold').fontSize(9);
+        const lh = doc.heightOfString(clean(f.label), { width: w - 34 });
+        ensureSpace(doc, lh + 12 + extra.length * 11);
+        const qy = doc.y;
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(MUTED).text(`${n}.`, MARGIN + 10, qy, { width: 20, lineBreak: false });
+        doc.font('Helvetica-Bold').fontSize(9).fillColor(NAVY).text(clean(f.label), MARGIN + 30, qy, { width: w - 34 });
+        doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(clean(notes.join('  ·  ')), MARGIN + 30, doc.y + 0.5, { width: w - 34 });
+        for (const e of extra) doc.font('Helvetica').fontSize(7.5).fillColor('#4a4870').text(clean(e), MARGIN + 30, doc.y + 0.5, { width: w - 34 });
+        doc.y += 4;
+      }
+    });
+  }
+  footers(doc);
+  doc.end();
+}
+
+module.exports = { sendReportPdf, sendReportsPdf, sendQuestionsPdf, fmtDate };

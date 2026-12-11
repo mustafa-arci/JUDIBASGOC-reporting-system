@@ -16,7 +16,7 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { openDb, nowUtc, isUniqueError } = require('./db');
-const { sendReportPdf, sendReportsPdf, fmtDate } = require('./pdf');
+const { sendReportPdf, sendReportsPdf, sendQuestionsPdf, fmtDate } = require('./pdf');
 
 const ROLES = ['super_admin', 'director', 'asst_director', 'management', 'hr', 'team_lead', 'employee', 'observer'];
 const SECRET_ROLES = ['observer']; // invisible to everyone except the Super Admin
@@ -750,6 +750,17 @@ function createApp({ serveStatic = true } = {}) {
     }
     res.json(await getDept(id));
   }
+  // every report-form question, company by company, department by department (optionally one company)
+  app.get('/api/questions.pdf', superOnly, async (req, res) => {
+    const cid = Number(req.query.company_id) || null;
+    const [companies, depts] = await Promise.all([
+      db.all(`SELECT id, name FROM companies ${cid ? 'WHERE id = ?' : ''} ORDER BY name`, cid ? [cid] : []),
+      db.all('SELECT * FROM departments ORDER BY name'),
+    ]);
+    if (cid && !companies.length) return bad(res, 'Company not found', 404);
+    const list = companies.map((c) => ({ name: c.name, departments: depts.filter((d) => d.company_id === c.id).map(deptRow) }));
+    sendQuestionsPdf(res, { companies: list, filename: cid ? `${companies[0].name}-report-questions` : 'All-report-questions' });
+  });
   app.post('/api/departments', superOnly, (req, res) => saveDept(req, res, null));
   app.put('/api/departments/:id', auth, async (req, res) => {
     const dept = await db.get('SELECT * FROM departments WHERE id = ?', [Number(req.params.id)]);

@@ -1146,6 +1146,7 @@ async function viewAdminDepts() {
         <div class="muted">${isSuper() ? 'Each department has its own daily report form.' : 'You can change the questions of these departments’ daily report forms.'}</div></div>
       <div class="actions">
         <select id="cf" style="width:auto"><option value="">All companies</option>${companies.map((c) => `<option value="${c.id}" ${String(c.id) === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+        ${isSuper() ? `<a class="btn ghost" href="/api/questions.pdf${cid ? `?company_id=${cid}` : ''}" download title="Every question, company by company and department by department">${icon('download', 'sm')} Questions PDF</a>` : ''}
         ${isSuper() ? `<a class="btn" href="#/admin/dept/new${cid ? `?company=${cid}` : ''}">+ New department</a>` : ''}
       </div>
     </div>
