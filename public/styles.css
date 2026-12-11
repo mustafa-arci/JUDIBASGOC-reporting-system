@@ -354,3 +354,5 @@ button.ghost:hover, .btn.ghost:hover { border-color: var(--accent); color: var(-
 
 input:disabled, select:disabled, textarea:disabled { background: var(--grey-soft); color: var(--muted); cursor: not-allowed; }
 .row-actions { white-space: nowrap; } .row-actions > * + * { margin-left: 6px; }
+.bulk-step { border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; margin-bottom: 12px; }
+.bulk-step details summary { cursor: pointer; color: var(--muted); }

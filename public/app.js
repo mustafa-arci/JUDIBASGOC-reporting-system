@@ -963,16 +963,26 @@ async function viewUsers() {
       </div>
       ${bulk ? `<div class="panel" id="bulk">
         <h2>Bulk add team members</h2>
-        <div class="muted small" style="margin-bottom:14px">Add many people at once: choose where they go, then paste one person per line.</div>
-        <label class="f"><span>Role (for everyone in this list)</span><select id="br">
-          ${roleChoices.filter((r) => !['super_admin', 'observer'].includes(r)).map((r) => `<option value="${r}" ${r === 'employee' ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}
-        </select></label>
-        <label class="f"><span>Company</span><select id="bc">${companies.map((c) => `<option value="${c.id}" ${String(c.id) === (cid || String(companies[0] && companies[0].id)) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-        <label class="f"><span>Department</span><select id="bd">${deptOptions(cid || (companies[0] && companies[0].id), null)}</select>
-          <div class="help">Used for every line that doesn't name its own department.</div></label>
-        <label class="f"><span>People</span><textarea id="bt" rows="9" placeholder="Ali Raza, ali@company.com, Upwork Bidder&#10;Sara Khan, sara@company.com, BD Lead, Business Development&#10;Hina Noor, hina@company.com, Admission Officer, , MyPass2026"></textarea>
-          <div class="help">One person per line: <b>Full name, Email, Designation, Department, Password</b>. Only name and email are needed. An empty department uses the one chosen above; an empty password gets a random one. You can paste straight from Excel or Google Sheets.</div></label>
-        <label class="f"><span>Or load a CSV file</span><input type="file" id="bf" accept=".csv,.txt,text/csv,text/plain"></label>
+        <div class="bulk-step"><b>1. Get the template</b>
+          <div class="help" style="margin:4px 0 8px">Fill one person per row: Full name, Email, Designation, Department, Password, Role. Only name and email are required.</div>
+          <div class="actions" style="margin:0"><a class="btn ghost sm" href="/downloads/team-members-template.xlsx" download>⬇ Excel template</a><a class="btn ghost sm" href="/downloads/team-members-template.csv" download>⬇ CSV template</a></div>
+        </div>
+        <div class="bulk-step"><b>2. Choose where they go</b>
+          <label class="f" style="margin-top:8px"><span>Company</span><select id="bc">${companies.map((c) => `<option value="${c.id}" ${String(c.id) === (cid || String(companies[0] && companies[0].id)) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+          <label class="f"><span>Default department</span><select id="bd">${deptOptions(cid || (companies[0] && companies[0].id), null)}</select>
+            <div class="help">For rows with an empty Department.</div></label>
+          <label class="f"><span>Default role</span><select id="br">
+            ${roleChoices.filter((r) => !['super_admin', 'observer'].includes(r)).map((r) => `<option value="${r}" ${r === 'employee' ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}
+          </select><div class="help">For rows with an empty Role.</div></label>
+        </div>
+        <div class="bulk-step"><b>3. Upload your filled file</b>
+          <label class="f" style="margin-top:8px"><input type="file" id="bf" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain">
+            <div class="help" id="bfinfo">Excel (.xlsx) or CSV.</div></label>
+          <details id="bpaste"><summary class="small">Or paste rows instead</summary>
+            <textarea id="bt" rows="8" style="margin-top:8px" placeholder="Ali Raza, ali@company.com, Upwork Bidder&#10;Sara Khan, sara@company.com, BD Lead, Business Development, MyPass2026, Team Lead"></textarea>
+            <div class="help">One person per row, in this order: Full name, Email, Designation, Department, Password, Role. You can paste straight from Excel or Google Sheets.</div>
+          </details>
+        </div>
         <div class="err" id="berr"></div>
         <div class="actions"><button type="button" id="bgo">Add everyone</button><a href="${back}">Cancel</a></div>
         <div id="bres"></div>
@@ -1034,7 +1044,7 @@ async function viewUsers() {
     } catch (er) { b.disabled = false; toast(er.message); }
   };
   qs('#cfilter').onchange = (e) => go(`#/admin/users${e.target.value ? `?company=${e.target.value}` : ''}${bulk ? `${e.target.value ? '&' : '?'}bulk=1` : ''}`);
-  if (bulk) return wireBulkAdd({ users, depts, companies, deptOptions, back });
+  if (bulk) return wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles: roleChoices.filter((r) => !['super_admin', 'observer'].includes(r)) });
   const syncRole = () => {
     const r = qs('#ur').value;
     qs('#rh').textContent = ROLE_HELP[r];
@@ -1055,45 +1065,139 @@ async function viewUsers() {
 }
 
 // ---------- Team members: bulk add ----------
-// One line per person: Full name, Email, Designation, Department, Password (comma- or tab-separated).
-function parseBulkLines(text) {
-  const splitCsv = (line) => {
-    const out = []; let cur = ''; let quoted = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (quoted) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') quoted = false; else cur += ch; }
-      else if (ch === '"') quoted = true;
-      else if (ch === ',' || ch === ';') { out.push(cur); cur = ''; }
-      else cur += ch;
-    }
-    out.push(cur); return out;
-  };
-  const rows = [];
-  text.replace(/^﻿/, '').split(/\r?\n/).forEach((line, i) => {
-    if (!line.trim()) return;
-    const cols = (line.includes('\t') ? line.split('\t').map((c) => c.trim().replace(/^"([\s\S]*)"$/, '$1').replace(/""/g, '"')) : splitCsv(line)).map((c) => c.trim());
-    if (!rows.length && /name/i.test(cols[0] || '') && /e-?mail/i.test(cols[1] || '') && !(cols[1] || '').includes('@')) return; // header row
-    rows.push({ line: i + 1, name: cols[0] || '', email: cols[1] || '', designation: cols[2] || '', dept: cols[3] || '', password: cols[4] || '' });
+// Columns: Full name, Email, Designation, Department, Password, Role. With a header row (as in the
+// templates) columns are matched by their names, so their order doesn't matter.
+const BULK_COLS = ['name', 'email', 'designation', 'dept', 'password', 'role'];
+function bulkColumns(header) {
+  const find = (re, taken) => header.findIndex((h, i) => !taken.includes(i) && re.test(h));
+  const map = {}; const taken = [];
+  for (const [k, re] of [['email', /mail|login/i], ['password', /pass/i], ['role', /role/i], ['dept', /dep/i], ['designation', /designation|title|position|job/i], ['name', /name/i]]) {
+    const i = find(re, taken); if (i >= 0) { map[k] = i; taken.push(i); }
+  }
+  return map;
+}
+function bulkRowsFromTable(table) {
+  const rows = []; let map = null;
+  table.forEach((cells, i) => {
+    cells = cells.map((c) => String(c ?? '').trim());
+    if (!cells.some(Boolean)) return; // blank row
+    if (!map && !rows.length && cells.some((c) => /e-?mail/i.test(c)) && !cells.some((c) => c.includes('@'))) { map = bulkColumns(cells); return; } // header row
+    const m = map || Object.fromEntries(BULK_COLS.map((k, j) => [k, j]));
+    const r = { line: i + 1 };
+    for (const k of BULK_COLS) r[k] = m[k] === undefined ? '' : cells[m[k]] || '';
+    rows.push(r);
   });
   return rows;
+}
+// pasted or CSV text -> table of cells (tab-separated when pasted from a spreadsheet, else CSV)
+function textToTable(text) {
+  text = text.replace(/^﻿/, '');
+  if (text.includes('\t')) return text.split(/\r?\n/).map((l) => l.split('\t').map((c) => c.trim().replace(/^"([\s\S]*)"$/, '$1').replace(/""/g, '"')));
+  const sep = (text.split(/\r?\n/)[0].match(/;/g) || []).length > (text.split(/\r?\n/)[0].match(/,/g) || []).length ? ';' : ',';
+  const table = []; let row = []; let cur = ''; let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) { if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') quoted = false; else cur += ch; }
+    else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); table.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  row.push(cur); table.push(row);
+  return table;
+}
+// .xlsx -> table of cells of its first sheet (an .xlsx is a zip of XML files; no library needed)
+async function xlsxToTable(buf) {
+  const v = new DataView(buf); const bytes = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('This file is not a valid Excel (.xlsx) file.');
+  const entries = {};
+  for (let p = v.getUint32(eocd + 16, true), n = v.getUint16(eocd + 10, true); n > 0; n--) {
+    const method = v.getUint16(p + 10, true); const size = v.getUint32(p + 20, true);
+    const nameLen = v.getUint16(p + 28, true); const extra = v.getUint16(p + 30, true); const comment = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    entries[new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen))] = { method, size, local };
+    p += 46 + nameLen + extra + comment;
+  }
+  const read = async (name) => {
+    const e = entries[name]; if (!e) return null;
+    const start = e.local + 30 + v.getUint16(e.local + 26, true) + v.getUint16(e.local + 28, true);
+    const data = bytes.subarray(start, start + e.size);
+    if (e.method === 0) return new TextDecoder().decode(data);
+    if (e.method !== 8) throw new Error('This Excel file uses a format the portal cannot read. Save it as .xlsx or CSV.');
+    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  };
+  const xml = (s) => new DOMParser().parseFromString(s, 'application/xml');
+  const all = (doc, tag) => [...doc.getElementsByTagNameNS('*', tag)];
+  const wb = await read('xl/workbook.xml'); if (!wb) throw new Error('This file is not a valid Excel (.xlsx) file.');
+  const firstSheet = all(xml(wb), 'sheet')[0];
+  const rid = firstSheet && [...firstSheet.attributes].find((a) => a.localName === 'id' && a.prefix).value;
+  const rels = all(xml(await read('xl/_rels/workbook.xml.rels')), 'Relationship');
+  let target = (rels.find((r) => r.getAttribute('Id') === rid) || {}).getAttribute?.('Target') || 'worksheets/sheet1.xml';
+  target = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
+  const sst = await read('xl/sharedStrings.xml');
+  const shared = sst ? all(xml(sst), 'si').map((si) => all(si, 't').map((t) => t.textContent).join('')) : [];
+  const colIndex = (ref) => { let n = 0; for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const table = [];
+  for (const rowEl of all(xml(await read(target)), 'row')) {
+    const r = Number(rowEl.getAttribute('r')) - 1; const cells = [];
+    for (const c of all(rowEl, 'c')) {
+      const t = c.getAttribute('t'); const val = all(c, 'v')[0]; let text = '';
+      if (t === 's') text = shared[Number(val && val.textContent)] || '';
+      else if (t === 'inlineStr') text = all(c, 't').map((x) => x.textContent).join('');
+      else if (val) text = t === 'b' ? (val.textContent === '1' ? 'TRUE' : 'FALSE') : val.textContent;
+      cells[c.getAttribute('r') ? colIndex(c.getAttribute('r')) : cells.length] = text;
+    }
+    table[r >= 0 ? r : table.length] = cells;
+  }
+  return [...table].map((x) => x || []);
+}
+async function readBulkFile(file) {
+  const buf = await file.arrayBuffer();
+  if (/\.xlsx$/i.test(file.name)) return xlsxToTable(buf);
+  if (/\.xls$/i.test(file.name)) throw new Error('Old .xls files can\'t be read. In Excel use File → Save As → "Excel Workbook (.xlsx)" or "CSV", then upload that.');
+  let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); }
+  return textToTable(text);
+}
+// "Team Lead", "team_lead", "Manager"... -> role key
+function bulkRole(text, allowed) {
+  const t = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const alias = { 'team leader': 'team_lead', lead: 'team_lead', 'c-d': 'management', management: 'management', manager: 'management', ceo: 'management',
+    'assistant director': 'asst_director', 'asst director': 'asst_director', 'human resource': 'hr', 'human resources': 'hr', staff: 'employee' };
+  const key = allowed.find((k) => k === t.replace(/[ .-]+/g, '_') || ROLE_LABEL[k].toLowerCase() === t) || alias[t];
+  return allowed.includes(key) ? key : null;
 }
 function randomPassword() {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
   return [...crypto.getRandomValues(new Uint32Array(10))].map((n) => abc[n % abc.length]).join('');
 }
-function wireBulkAdd({ users, depts, companies, deptOptions, back }) {
+function wireBulkAdd({ users, depts, companies, deptOptions, back, allowedRoles }) {
+  let fileRows = null; // rows from the uploaded file (used instead of the paste box)
   qs('#bc').onchange = (e) => (qs('#bd').innerHTML = deptOptions(e.target.value, null));
-  qs('#bf').onchange = async (e) => { const f = e.target.files[0]; if (f) qs('#bt').value = await f.text(); };
+  qs('#bf').onchange = async (e) => {
+    const f = e.target.files[0]; fileRows = null; qs('#berr').innerHTML = '';
+    if (!f) { qs('#bfinfo').textContent = 'Excel (.xlsx) or CSV.'; return; }
+    try {
+      fileRows = bulkRowsFromTable(await readBulkFile(f));
+      qs('#bfinfo').innerHTML = fileRows.length ? `✅ <b>${fileRows.length}</b> ${fileRows.length === 1 ? 'person' : 'people'} found in ${esc(f.name)}.`
+        : `No people found in ${esc(f.name)}. Type them on the first sheet, below the header row.`;
+      qs('#bpaste').hidden = true;
+    } catch (er) { e.target.value = ''; qs('#bpaste').hidden = false; qs('#bfinfo').textContent = 'Excel (.xlsx) or CSV.'; qs('#berr').textContent = er.message || 'Could not read this file.'; }
+  };
   qs('#bgo').onclick = async () => {
     qs('#berr').innerHTML = ''; qs('#bres').innerHTML = '';
     const companyId = Number(qs('#bc').value); const company = companies.find((c) => c.id === companyId);
     const inCompany = depts.filter((d) => d.company_id === companyId);
     const defaultDept = Number(qs('#bd').value) || null;
-    const rows = parseBulkLines(qs('#bt').value);
-    if (!rows.length) { qs('#berr').textContent = 'Paste at least one person (one per line).'; return; }
+    const defaultRole = qs('#br').value;
+    const rows = fileRows || bulkRowsFromTable(textToTable(qs('#bt').value));
+    if (!rows.length) { qs('#berr').textContent = 'Upload your filled template (or paste at least one person).'; return; }
     const known = new Set(users.map((x) => x.email.toLowerCase())); const seen = new Set(); const errors = [];
     for (const r of rows) {
-      const bad = (m) => errors.push(`Line ${r.line} (${r.name || r.email || 'empty'}): ${m}`);
+      const bad = (m) => errors.push(`Row ${r.line} (${r.name || r.email || 'empty'}): ${m}`);
+      if (r.role) { r.roleKey = bulkRole(r.role, allowedRoles); if (!r.roleKey) bad(`role "${r.role}" isn't one of: ${allowedRoles.map((k) => ROLE_LABEL[k]).join(', ')}`); }
+      else r.roleKey = defaultRole;
       if (!r.name) bad('full name is missing');
       if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(r.email)) bad('email is missing or not valid');
       const key = r.email.toLowerCase();
@@ -1106,25 +1210,24 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back }) {
       if (r.password && r.password.length < 8) bad('password must be at least 8 characters');
     }
     if (errors.length) {
-      qs('#berr').innerHTML = `Nothing was added. Please fix these lines first:<ul>${errors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
+      qs('#berr').innerHTML = `Nothing was added. Please fix these rows in your file first:<ul>${errors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
       return;
     }
-    if (!confirm(`Add ${rows.length} ${rows.length === 1 ? 'person' : 'people'} to ${company ? company.name : 'this company'} as ${ROLE_LABEL[qs('#br').value]}?`)) return;
+    if (!confirm(`Add ${rows.length} ${rows.length === 1 ? 'person' : 'people'} to ${company ? company.name : 'this company'}?`)) return;
     qs('#bgo').disabled = true;
-    const role = qs('#br').value;
     for (const [i, r] of rows.entries()) {
       qs('#bgo').textContent = `Adding ${i + 1} of ${rows.length}…`;
       if (!r.password) { r.password = randomPassword(); r.generated = true; }
-      try { await api('POST', '/api/users', { name: r.name, email: r.email, designation: r.designation, password: r.password, role, department_id: r.department_id }); r.ok = true; }
+      try { await api('POST', '/api/users', { name: r.name, email: r.email, designation: r.designation, password: r.password, role: r.roleKey, department_id: r.department_id }); r.ok = true; }
       catch (er) { r.error = er.message; }
     }
     const added = rows.filter((r) => r.ok);
     const deptName = (id) => (depts.find((d) => d.id === id) || {}).name || '';
-    qs('#bgo').remove(); qs('#bt').disabled = true;
+    qs('#bgo').remove(); qs('#bt').disabled = true; qs('#bf').disabled = true;
     qs('#bres').innerHTML = `
       <h3 style="margin-top:18px">${added.length} of ${rows.length} added</h3>
       <table><thead><tr><th>Name</th><th>Login</th><th>Password</th><th></th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">${esc(deptName(r.department_id))}</div></td><td class="small">${esc(r.email)}</td>
+      ${rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">${esc([deptName(r.department_id), ROLE_LABEL[r.roleKey]].filter(Boolean).join(' · '))}</div></td><td class="small">${esc(r.email)}</td>
         <td class="small">${r.ok ? `<code>${esc(r.password)}</code>` : ''}</td><td>${r.ok ? '<span class="badge ok">Added</span>' : `<span class="badge warn">Not added</span><div class="small">${esc(r.error)}</div>`}</td></tr>`).join('')}
       </tbody></table>
       <div class="help" style="margin:10px 0">Share each password privately; everyone can change theirs after logging in. Passwords are shown only now.</div>
@@ -1132,7 +1235,7 @@ function wireBulkAdd({ users, depts, companies, deptOptions, back }) {
     if (added.length) qs('#bdl').onclick = () => {
       const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
       const csv = [['Name', 'Email (login)', 'Password', 'Designation', 'Department', 'Role'],
-        ...added.map((r) => [r.name, r.email, r.password, r.designation, deptName(r.department_id), ROLE_LABEL[role]])].map((l) => l.map(cell).join(',')).join('\r\n');
+        ...added.map((r) => [r.name, r.email, r.password, r.designation, deptName(r.department_id), ROLE_LABEL[r.roleKey]])].map((l) => l.map(cell).join(',')).join('\r\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
       a.download = `new-team-logins-${S.today}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
